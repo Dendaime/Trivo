@@ -6,7 +6,8 @@ import '../theme/trivo_theme.dart';
 /// - Vertical pillar: Cuerpo (Magenta)
 /// - Upper-left / lower-right diagonal: Mente (Cyan/Blue)
 /// - Upper-right / lower-left diagonal: Espíritu (Emerald Green)
-/// - Center chrome 6-point star with overall daily balance percentage.
+/// - Center chrome 6-point star that fills progressively from bottom to top
+///   as goals across the 3 dimensions are completed (no percentage label).
 class TrivoAsteriskGauge extends StatelessWidget {
   const TrivoAsteriskGauge({
     super.key,
@@ -24,43 +25,29 @@ class TrivoAsteriskGauge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final overallPct = (((bodyScore + mindScore + spiritScore) / 3.0) * 100).round();
 
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0.0, end: 1.0),
       duration: const Duration(milliseconds: 650),
       curve: Curves.easeOutCubic,
       builder: (context, anim, _) {
+        final bodyP = (bodyScore * anim).clamp(0.0, 1.0);
+        final mindP = (mindScore * anim).clamp(0.0, 1.0);
+        final spiritP = (spiritScore * anim).clamp(0.0, 1.0);
+        final overallP = ((bodyP + mindP + spiritP) / 3.0).clamp(0.0, 1.0);
+
         return SizedBox(
           width: size,
           height: size,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              CustomPaint(
-                size: Size.square(size),
-                painter: _TrivoAsteriskPainter(
-                  bodyProgress: (bodyScore * anim).clamp(0.0, 1.0),
-                  mindProgress: (mindScore * anim).clamp(0.0, 1.0),
-                  spiritProgress: (spiritScore * anim).clamp(0.0, 1.0),
-                  isDark: isDark,
-                ),
-              ),
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '$overallPct%',
-                    style: TextStyle(
-                      fontSize: size * 0.125,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.5,
-                      color: isDark ? const Color(0xFF0F172A) : const Color(0xFF1E293B),
-                    ),
-                  ),
-                ],
-              ),
-            ],
+          child: CustomPaint(
+            size: Size.square(size),
+            painter: _TrivoAsteriskPainter(
+              bodyProgress: bodyP,
+              mindProgress: mindP,
+              spiritProgress: spiritP,
+              overallProgress: overallP,
+              isDark: isDark,
+            ),
           ),
         );
       },
@@ -73,12 +60,14 @@ class _TrivoAsteriskPainter extends CustomPainter {
     required this.bodyProgress,
     required this.mindProgress,
     required this.spiritProgress,
+    required this.overallProgress,
     required this.isDark,
   });
 
   final double bodyProgress;
   final double mindProgress;
   final double spiritProgress;
+  final double overallProgress;
   final bool isDark;
 
   @override
@@ -116,8 +105,8 @@ class _TrivoAsteriskPainter extends CustomPainter {
       colors: const [TrivoColors.spiritBright, TrivoColors.spiritPrimary, TrivoColors.spiritDeep],
     );
 
-    // Metallic 6-point center star hub
-    _drawChromeStarHub(canvas, center, size.width * 0.215);
+    // Metallic 6-point center star hub filling progressively with overall progress
+    _drawChromeStarHub(canvas, center, size.width * 0.215, overallProgress);
   }
 
   void _drawPillar(
@@ -219,7 +208,12 @@ class _TrivoAsteriskPainter extends CustomPainter {
     canvas.restore();
   }
 
-  void _drawChromeStarHub(Canvas canvas, Offset center, double outerR) {
+  void _drawChromeStarHub(
+    Canvas canvas,
+    Offset center,
+    double outerR,
+    double progress,
+  ) {
     final innerR = outerR * 0.62;
     final path = Path();
     const points = 6;
@@ -239,25 +233,79 @@ class _TrivoAsteriskPainter extends CustomPainter {
     path.close();
 
     final bounds = Rect.fromCircle(center: center, radius: outerR);
-    final fillPaint = Paint()
-      ..shader = const LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [
-          Color(0xFFFFFFFF),
-          Color(0xFFDDE3EC),
-          Color(0xFF9EA8B8),
-          Color(0xFFF1F5F9),
-        ],
-      ).createShader(bounds);
 
+    // Subtle elevation shadow
     canvas.drawShadow(path, Colors.black.withValues(alpha: 0.35), 4, false);
-    canvas.drawPath(path, fillPaint);
 
+    // Unfilled recessed star track
+    final emptyPaint = Paint()
+      ..color = isDark ? const Color(0xFF1A2232) : const Color(0xFFE2E8F0);
+    canvas.drawPath(path, emptyPaint);
+
+    // Progressive brushed-chrome fill rising from bottom to top
+    if (progress > 0.005) {
+      final fillHeight = bounds.height * progress;
+      final fillRect = Rect.fromLTWH(
+        bounds.left,
+        bounds.bottom - fillHeight,
+        bounds.width,
+        fillHeight,
+      );
+
+      canvas.save();
+      canvas.clipPath(path);
+      final fillPaint = Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xFFFFFFFF),
+            Color(0xFFDDE3EC),
+            Color(0xFF9EA8B8),
+            Color(0xFFF1F5F9),
+          ],
+        ).createShader(bounds);
+      canvas.drawRect(fillRect, fillPaint);
+
+      // Subtle glossy highlight across upper-left facet of the filled portion
+      final glossPaint = Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.white.withValues(alpha: 0.38),
+            Colors.white.withValues(alpha: 0.0),
+          ],
+        ).createShader(bounds);
+      canvas.drawRect(
+        Rect.fromLTWH(
+          bounds.left,
+          fillRect.top,
+          bounds.width * 0.55,
+          fillHeight,
+        ),
+        glossPaint,
+      );
+
+      // Thin meniscus line when partially filled
+      if (progress < 0.995) {
+        final linePaint = Paint()
+          ..color = Colors.white.withValues(alpha: 0.75)
+          ..strokeWidth = 1.2;
+        canvas.drawLine(
+          Offset(bounds.left, fillRect.top),
+          Offset(bounds.right, fillRect.top),
+          linePaint,
+        );
+      }
+      canvas.restore();
+    }
+
+    // Metallic border frame
     final borderPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5
-      ..color = isDark ? const Color(0xFF334155) : const Color(0xFF64748B);
+      ..strokeWidth = 1.6
+      ..color = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
     canvas.drawPath(path, borderPaint);
   }
 
@@ -266,6 +314,7 @@ class _TrivoAsteriskPainter extends CustomPainter {
     return oldDelegate.bodyProgress != bodyProgress ||
         oldDelegate.mindProgress != mindProgress ||
         oldDelegate.spiritProgress != spiritProgress ||
+        oldDelegate.overallProgress != overallProgress ||
         oldDelegate.isDark != isDark;
   }
 }

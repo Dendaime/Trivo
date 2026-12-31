@@ -109,6 +109,6 @@ void main() {
     await tester.tap(find.byIcon(Icons.tune_rounded));
     await tester.pumpAndSettle();
     expect(find.text('Ajustes de Trivo'), findsOneWidget);
-    expect(find.text('Sincronización con Vercel (opcional)'), findsOneWidget);
+    expect(find.text('Cuenta en la nube (Vercel)'), findsOneWidget);
   });
 }

@@ -1,9 +1,10 @@
 import 'package:material_ui/material_ui.dart';
+import '../config/trivo_config.dart';
 import '../state/trivo_controller.dart';
 import '../theme/trivo_theme.dart';
 
 /// Settings bottom sheet for adaptive Light/Dark/System theme, Cuerpo goals,
-/// and optional Vercel REST API + Postgres/Neon cloud sync.
+/// and streamlined cloud sync with Vercel (no manual URL entry required).
 class SettingsSheet extends StatefulWidget {
   const SettingsSheet({super.key, required this.controller});
 
@@ -29,7 +30,9 @@ class _SettingsSheetState extends State<SettingsSheet> {
     _themeMode = s.themeMode;
     _stepsCtrl = TextEditingController(text: '${s.dailyStepGoal}');
     _burnCtrl = TextEditingController(text: '${s.dailyBurnGoal}');
-    _urlCtrl = TextEditingController(text: s.vercelApiUrl);
+    _urlCtrl = TextEditingController(
+      text: s.vercelApiUrl.isNotEmpty ? s.vercelApiUrl : TrivoConfig.apiBaseUrl,
+    );
     _tokenCtrl = TextEditingController(text: s.vercelApiToken);
   }
 
@@ -61,6 +64,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final lastSynced = widget.controller.settings.lastSyncedAt;
+    final hasEndpoint = _urlCtrl.text.trim().isNotEmpty;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -163,36 +167,20 @@ class _SettingsSheetState extends State<SettingsSheet> {
             ),
             const SizedBox(height: 18),
 
-            // Vercel Cloud Sync
+            // Clean Cloud Sync card (no raw URL/token inputs shown by default)
             Text(
-              'Sincronización con Vercel (opcional)',
+              'Cuenta en la nube (Vercel)',
               style: theme.textTheme.titleSmall?.copyWith(
                 fontWeight: FontWeight.w800,
               ),
             ),
             const SizedBox(height: 4),
             Text(
-              'Trivo funciona 100% offline-first. Conectá tu despliegue en Vercel + Postgres/Neon para respaldar tu histórico.',
+              hasEndpoint
+                  ? 'Conectado a tu backend en Vercel para respaldar tu histórico y leer metas de Fitia.'
+                  : 'Trivo funciona 100% local. Una vez que despleguemos el backend en Vercel, vas a poder sincronizar desde acá con un solo toque.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _urlCtrl,
-              keyboardType: TextInputType.url,
-              decoration: const InputDecoration(
-                labelText: 'URL de Vercel',
-                hintText: 'https://trivo-api.vercel.app',
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _tokenCtrl,
-              obscureText: true,
-              decoration: const InputDecoration(
-                labelText: 'Bearer Token (TRIVO_API_SECRET)',
-                hintText: 'Opcional si tu endpoint requiere auth',
               ),
             ),
             if (lastSynced != null) ...[
@@ -216,9 +204,63 @@ class _SettingsSheetState extends State<SettingsSheet> {
               ),
             ],
             const SizedBox(height: 12),
-            Row(
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: widget.controller.isSyncingCloud || !hasEndpoint
+                    ? null
+                    : () async {
+                        await _saveSettings();
+                        final res = await widget.controller.syncWithVercel();
+                        if (mounted) {
+                          setState(() => _feedback = res.message);
+                        }
+                      },
+                icon: const Icon(Icons.cloud_sync_rounded, size: 18),
+                label: Text(
+                  widget.controller.isSyncingCloud
+                      ? 'Sincronizando...'
+                      : (hasEndpoint
+                          ? 'Sincronizar ahora'
+                          : 'Sincronización lista para conectar'),
+                ),
+                style: FilledButton.styleFrom(
+                  backgroundColor: TrivoColors.mindPrimary,
+                  foregroundColor: Colors.white,
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(bottom: 8),
+              title: Text(
+                'Configuración avanzada',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
               children: [
-                Expanded(
+                TextField(
+                  controller: _urlCtrl,
+                  keyboardType: TextInputType.url,
+                  decoration: const InputDecoration(
+                    labelText: 'Endpoint de Vercel (opcional)',
+                    hintText: 'https://trivo-api.vercel.app',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _tokenCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Clave de sesión (TRIVO_API_SECRET)',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerRight,
                   child: OutlinedButton(
                     onPressed: _testing
                         ? null
@@ -237,37 +279,12 @@ class _SettingsSheetState extends State<SettingsSheet> {
                               });
                             }
                           },
-                    child: Text(_testing ? 'Probando...' : 'Probar API'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: widget.controller.isSyncingCloud
-                        ? null
-                        : () async {
-                            await _saveSettings();
-                            final res =
-                                await widget.controller.syncWithVercel();
-                            if (mounted) {
-                              setState(() => _feedback = res.message);
-                            }
-                          },
-                    icon: const Icon(Icons.cloud_sync_rounded, size: 18),
-                    label: Text(
-                      widget.controller.isSyncingCloud
-                          ? 'Sincronizando...'
-                          : 'Sincronizar',
-                    ),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: TrivoColors.mindPrimary,
-                      foregroundColor: Colors.white,
-                    ),
+                    child: Text(_testing ? 'Probando...' : 'Probar conexión'),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 10),
             SizedBox(
               width: double.infinity,
               child: FilledButton(
