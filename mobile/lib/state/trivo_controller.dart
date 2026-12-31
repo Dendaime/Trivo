@@ -1,10 +1,12 @@
 import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
+import '../config/trivo_config.dart';
 import '../models/body_metric.dart';
 import '../models/mind_goal.dart';
 import '../models/spirit_item.dart';
 import '../models/trivo_settings.dart';
+import '../services/google_auth_service.dart';
 import '../services/health_service.dart';
 import '../services/local_storage_service.dart';
 import '../services/vercel_sync_service.dart';
@@ -625,6 +627,60 @@ class TrivoController extends ChangeNotifier {
       baseUrl: _settings.vercelApiUrl,
       token: _settings.vercelApiToken,
     );
+  }
+
+  Future<GoogleAuthResult> signInWithGoogle({String? overrideBaseUrl}) async {
+    _isSyncingCloud = true;
+    notifyListeners();
+
+    final native = await GoogleAuthService().signIn();
+    if (!native.success) {
+      _isSyncingCloud = false;
+      _statusMessage = native.errorMessage;
+      notifyListeners();
+      return GoogleAuthResult(success: false, message: native.errorMessage);
+    }
+
+    final targetUrl = (overrideBaseUrl?.trim().isNotEmpty == true)
+        ? overrideBaseUrl!.trim()
+        : (_settings.vercelApiUrl.trim().isNotEmpty
+            ? _settings.vercelApiUrl.trim()
+            : TrivoConfig.apiBaseUrl);
+
+    final authRes = await _vercelSyncService.authenticateWithGoogle(
+      baseUrl: targetUrl,
+      idToken: native.idToken,
+    );
+
+    if (authRes.success) {
+      _settings = _settings.copyWith(
+        vercelApiUrl: targetUrl,
+        vercelApiToken: authRes.sessionToken,
+        userEmail: authRes.email.isNotEmpty ? authRes.email : native.email,
+        userName: authRes.name.isNotEmpty ? authRes.name : native.name,
+        userPhotoUrl:
+            authRes.photoUrl.isNotEmpty ? authRes.photoUrl : native.photoUrl,
+      );
+      await _storage.saveSettings(_settings);
+    }
+
+    _isSyncingCloud = false;
+    _statusMessage = authRes.message;
+    notifyListeners();
+    return authRes;
+  }
+
+  Future<void> signOutGoogle() async {
+    await GoogleAuthService().signOut();
+    _settings = _settings.copyWith(
+      vercelApiToken: '',
+      userEmail: '',
+      userName: '',
+      userPhotoUrl: '',
+      clearLastSyncedAt: true,
+    );
+    await _storage.saveSettings(_settings);
+    notifyListeners();
   }
 
   Future<VercelSyncResult> syncWithVercel() async {

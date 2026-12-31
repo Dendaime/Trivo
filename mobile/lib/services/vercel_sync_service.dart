@@ -216,6 +216,73 @@ class VercelSyncService {
       );
     }
   }
+
+  /// Exchanges a Google Sign-In ID token for a signed Trivo session token
+  /// via `POST /api/auth/google` on Vercel.
+  Future<GoogleAuthResult> authenticateWithGoogle({
+    required String baseUrl,
+    required String idToken,
+  }) async {
+    if (baseUrl.trim().isEmpty) {
+      return const GoogleAuthResult(
+        success: false,
+        message:
+            'El backend en Vercel todavía no está configurado en esta compilación.',
+      );
+    }
+
+    try {
+      final response = await _client
+          .post(
+            _buildUri(baseUrl, '/api/auth/google'),
+            headers: _headers(''),
+            body: jsonEncode({'id_token': idToken}),
+          )
+          .timeout(const Duration(seconds: 12));
+
+      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final user = (decoded['user'] as Map<String, dynamic>?) ?? {};
+        return GoogleAuthResult(
+          success: true,
+          message: 'Sesión iniciada con Google.',
+          sessionToken: (decoded['token'] as String?) ?? '',
+          email: (user['email'] as String?) ?? '',
+          name: (user['name'] as String?) ?? '',
+          photoUrl: (user['picture_url'] as String?) ?? '',
+        );
+      }
+
+      return GoogleAuthResult(
+        success: false,
+        message: (decoded['error'] as String?) ??
+            'Error al autenticar con Google (HTTP ${response.statusCode}).',
+      );
+    } catch (e) {
+      return GoogleAuthResult(
+        success: false,
+        message: 'No se pudo iniciar sesión en Vercel: $e',
+      );
+    }
+  }
+}
+
+class GoogleAuthResult {
+  const GoogleAuthResult({
+    required this.success,
+    required this.message,
+    this.sessionToken = '',
+    this.email = '',
+    this.name = '',
+    this.photoUrl = '',
+  });
+
+  final bool success;
+  final String message;
+  final String sessionToken;
+  final String email;
+  final String name;
+  final String photoUrl;
 }
 
 class FitiaSummaryResult {

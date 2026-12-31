@@ -1,5 +1,15 @@
 -- Trivo PostgreSQL Schema (Vercel Postgres / Neon)
--- 3 Dimensions: Cuerpo (body_daily_metrics), Mente (mind_daily_goals & mind_goal_logs), Espíritu (spirit_items)
+-- Users (Google Sign-In) + 3 Dimensions: Cuerpo, Mente, Espíritu
+
+CREATE TABLE IF NOT EXISTS users (
+  id            TEXT PRIMARY KEY,
+  google_sub    TEXT UNIQUE NOT NULL,
+  email         TEXT UNIQUE NOT NULL,
+  name          TEXT NOT NULL DEFAULT '',
+  picture_url   TEXT NOT NULL DEFAULT '',
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_login_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 
 CREATE TABLE IF NOT EXISTS body_daily_metrics (
   metric_date       DATE PRIMARY KEY,
