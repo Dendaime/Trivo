@@ -1,0 +1,59 @@
+-- Trivo PostgreSQL Schema (Vercel Postgres / Neon)
+-- 3 Dimensions: Cuerpo (body_daily_metrics), Mente (mind_daily_goals & mind_goal_logs), Espíritu (spirit_items)
+
+CREATE TABLE IF NOT EXISTS body_daily_metrics (
+  metric_date       DATE PRIMARY KEY,
+  weight_kg         NUMERIC(5, 2),
+  body_fat_pct      NUMERIC(4, 1),
+  bmi               NUMERIC(4, 1),
+  steps             INTEGER NOT NULL DEFAULT 0 CHECK (steps >= 0),
+  calories_consumed INTEGER NOT NULL DEFAULT 0 CHECK (calories_consumed >= 0),
+  calories_burned   INTEGER NOT NULL DEFAULT 0 CHECK (calories_burned >= 0),
+  workout_minutes   INTEGER NOT NULL DEFAULT 0 CHECK (workout_minutes >= 0),
+  workouts_count    INTEGER NOT NULL DEFAULT 0 CHECK (workouts_count >= 0),
+  source            TEXT NOT NULL DEFAULT 'apple_health',
+  updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS mind_daily_goals (
+  id          TEXT PRIMARY KEY,
+  title       TEXT NOT NULL,
+  category    TEXT NOT NULL DEFAULT 'Enfoque',
+  position    INTEGER NOT NULL DEFAULT 0,
+  is_active   BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS mind_goal_logs (
+  id          TEXT PRIMARY KEY,
+  goal_id     TEXT NOT NULL REFERENCES mind_daily_goals(id) ON DELETE CASCADE,
+  log_date    DATE NOT NULL,
+  completed   BOOLEAN NOT NULL DEFAULT FALSE,
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (goal_id, log_date)
+);
+
+CREATE TABLE IF NOT EXISTS spirit_items (
+  id                 TEXT PRIMARY KEY,
+  title              TEXT NOT NULL,
+  media_type         TEXT NOT NULL CHECK (media_type IN ('book', 'screen', 'game')),
+  status             TEXT NOT NULL CHECK (status IN ('backlog', 'in_progress', 'completed')),
+  subtitle           TEXT NOT NULL DEFAULT '',
+  current_progress   INTEGER NOT NULL DEFAULT 0 CHECK (current_progress >= 0),
+  total_progress     INTEGER CHECK (total_progress IS NULL OR total_progress >= 0),
+  season             INTEGER CHECK (season IS NULL OR season >= 0),
+  notes              TEXT NOT NULL DEFAULT '',
+  last_activity_date DATE,
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_body_daily_metrics_updated
+  ON body_daily_metrics (updated_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_mind_goal_logs_date
+  ON mind_goal_logs (log_date DESC);
+
+CREATE INDEX IF NOT EXISTS idx_spirit_items_shelf_status
+  ON spirit_items (media_type, status, updated_at DESC);

@@ -1,0 +1,162 @@
+import 'package:material_ui/material_ui.dart';
+import '../state/trivo_controller.dart';
+import '../theme/trivo_theme.dart';
+import 'body_screen.dart';
+import 'mind_screen.dart';
+import 'settings_sheet.dart';
+import 'spirit_screen.dart';
+import 'today_screen.dart';
+
+/// Main adaptive shell holding the Trivo header brand mark and 4-tab navigation:
+/// Hoy (0), Cuerpo (1), Mente (2), Espíritu (3).
+class RootShell extends StatefulWidget {
+  const RootShell({super.key, required this.controller});
+
+  final TrivoController controller;
+
+  @override
+  State<RootShell> createState() => _RootShellState();
+}
+
+class _RootShellState extends State<RootShell> {
+  int _index = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    final pages = [
+      TodayScreen(
+        controller: widget.controller,
+        onNavigateTab: (i) => setState(() => _index = i),
+      ),
+      BodyScreen(controller: widget.controller),
+      MindScreen(controller: widget.controller),
+      SpiritScreen(controller: widget.controller),
+    ];
+
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 16,
+        title: Row(
+          children: [
+            Image.asset(
+              'assets/images/trivo_mark.png',
+              width: 30,
+              height: 30,
+              filterQuality: FilterQuality.high,
+            ),
+            const SizedBox(width: 9),
+            ShaderMask(
+              shaderCallback: (bounds) => (isDark
+                      ? TrivoColors.chromeGradientDark
+                      : const LinearGradient(
+                          colors: [Color(0xFF1E293B), Color(0xFF475569)],
+                        ))
+                  .createShader(bounds),
+              child: const Text(
+                'trivo',
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.6,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          if (widget.controller.settings.hasVercelConfigured)
+            IconButton(
+              tooltip: 'Sincronizar con Vercel',
+              onPressed: widget.controller.isSyncingCloud
+                  ? null
+                  : () async {
+                      final res = await widget.controller.syncWithVercel();
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(res.message)),
+                        );
+                      }
+                    },
+              icon: widget.controller.isSyncingCloud
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.cloud_done_outlined),
+            ),
+          IconButton(
+            tooltip: 'Ajustes',
+            onPressed: () {
+              showModalBottomSheet<void>(
+                context: context,
+                isScrollControlled: true,
+                showDragHandle: true,
+                builder: (_) => SettingsSheet(controller: widget.controller),
+              );
+            },
+            icon: const Icon(Icons.tune_rounded),
+          ),
+          const SizedBox(width: 4),
+        ],
+      ),
+      body: SafeArea(
+        child: widget.controller.isLoading
+            ? const Center(child: CircularProgressIndicator())
+            : IndexedStack(
+                index: _index,
+                children: pages,
+              ),
+      ),
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(
+              color: theme.dividerColor,
+              width: 0.8,
+            ),
+          ),
+        ),
+        child: NavigationBar(
+          selectedIndex: _index,
+          onDestinationSelected: (i) => setState(() => _index = i),
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.wb_sunny_outlined),
+              selectedIcon: Icon(Icons.wb_sunny_rounded),
+              label: 'Hoy',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.favorite_outline_rounded),
+              selectedIcon: Icon(
+                Icons.favorite_rounded,
+                color: TrivoColors.bodyPrimary,
+              ),
+              label: 'Cuerpo',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.bolt_outlined),
+              selectedIcon: Icon(
+                Icons.bolt_rounded,
+                color: TrivoColors.mindPrimary,
+              ),
+              label: 'Mente',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.auto_awesome_outlined),
+              selectedIcon: Icon(
+                Icons.auto_awesome_rounded,
+                color: TrivoColors.spiritPrimary,
+              ),
+              label: 'Espíritu',
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,118 @@
+/// A daily victory / concrete goal for the Mente (Mind) dimension.
+/// Trivo encourages 3 to 5 focused victories per day ("dopamina limpia").
+/// Maps 1:1 with `mind_daily_goals` on Vercel Postgres.
+class MindDailyGoal {
+  const MindDailyGoal({
+    required this.id,
+    required this.title,
+    this.category = 'Enfoque',
+    this.position = 0,
+    this.isActive = true,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  final String id;
+  final String title;
+  final String category;
+  final int position;
+  final bool isActive;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  MindDailyGoal copyWith({
+    String? id,
+    String? title,
+    String? category,
+    int? position,
+    bool? isActive,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) {
+    return MindDailyGoal(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      category: category ?? this.category,
+      position: position ?? this.position,
+      isActive: isActive ?? this.isActive,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'category': category,
+        'position': position,
+        'is_active': isActive,
+        'created_at': createdAt.toUtc().toIso8601String(),
+        'updated_at': updatedAt.toUtc().toIso8601String(),
+      };
+
+  factory MindDailyGoal.fromJson(Map<String, dynamic> json) {
+    final now = DateTime.now();
+    return MindDailyGoal(
+      id: json['id'] as String,
+      title: json['title'] as String,
+      category: (json['category'] as String?) ?? 'Enfoque',
+      position: (json['position'] as num?)?.toInt() ?? 0,
+      isActive: (json['is_active'] as bool?) ?? true,
+      createdAt: DateTime.tryParse((json['created_at'] as String?) ?? '') ?? now,
+      updatedAt: DateTime.tryParse((json['updated_at'] as String?) ?? '') ?? now,
+    );
+  }
+}
+
+/// Daily completion record for a [MindDailyGoal].
+/// Maps 1:1 with `mind_goal_logs` on Vercel Postgres.
+class MindGoalLog {
+  const MindGoalLog({
+    required this.id,
+    required this.goalId,
+    required this.dateKey,
+    required this.completed,
+    required this.updatedAt,
+  });
+
+  final String id;
+  final String goalId;
+  final String dateKey;
+  final bool completed;
+  final DateTime updatedAt;
+
+  MindGoalLog copyWith({
+    String? id,
+    String? goalId,
+    String? dateKey,
+    bool? completed,
+    DateTime? updatedAt,
+  }) {
+    return MindGoalLog(
+      id: id ?? this.id,
+      goalId: goalId ?? this.goalId,
+      dateKey: dateKey ?? this.dateKey,
+      completed: completed ?? this.completed,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'goal_id': goalId,
+        'log_date': dateKey,
+        'completed': completed,
+        'updated_at': updatedAt.toUtc().toIso8601String(),
+      };
+
+  factory MindGoalLog.fromJson(Map<String, dynamic> json) {
+    return MindGoalLog(
+      id: json['id'] as String,
+      goalId: (json['goal_id'] ?? json['goalId']) as String,
+      dateKey: (json['log_date'] ?? json['dateKey']) as String,
+      completed: (json['completed'] as bool?) ?? false,
+      updatedAt: DateTime.tryParse((json['updated_at'] as String?) ?? '') ??
+          DateTime.now(),
+    );
+  }
+}

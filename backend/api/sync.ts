@@ -1,0 +1,245 @@
+import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { z } from 'zod';
+import { handleCors, verifyAuth } from '../lib/auth';
+import { getSql } from '../lib/db';
+
+const dateKeyRegex = /^\d{4}-\d{2}-\d{2}$/;
+
+const bodyMetricSchema = z.object({
+  metric_date: z.string().regex(dateKeyRegex),
+  weight_kg: z.number().nullable().optional(),
+  body_fat_pct: z.number().nullable().optional(),
+  bmi: z.number().nullable().optional(),
+  steps: z.number().int().min(0).default(0),
+  calories_consumed: z.number().int().min(0).default(0),
+  calories_burned: z.number().int().min(0).default(0),
+  workout_minutes: z.number().int().min(0).default(0),
+  workouts_count: z.number().int().min(0).default(0),
+  source: z.string().max(40).default('apple_health'),
+  updated_at: z.string().datetime(),
+});
+
+const mindGoalSchema = z.object({
+  id: z.string().min(1).max(128),
+  title: z.string().min(1).max(200),
+  category: z.string().max(60).default('Enfoque'),
+  position: z.number().int().default(0),
+  is_active: z.boolean().default(true),
+  created_at: z.string().datetime(),
+  updated_at: z.string().datetime(),
+});
+
+const mindLogSchema = z.object({
+  id: z.string().min(1).max(128),
+  goal_id: z.string().min(1).max(128),
+  log_date: z.string().regex(dateKeyRegex),
+  completed: z.boolean(),
+  updated_at: z.string().datetime(),
+});
+
+const spiritItemSchema = z.object({
+  id: z.string().min(1).max(128),
+  title: z.string().min(1).max(200),
+  media_type: z.enum(['book', 'screen', 'game']),
+  status: z.enum(['backlog', 'in_progress', 'completed']),
+  subtitle: z.string().max(160).default(''),
+  current_progress: z.number().int().min(0).default(0),
+  total_progress: z.number().int().min(0).nullable().optional(),
+  season: z.number().int().min(0).nullable().optional(),
+  notes: z.string().max(1000).default(''),
+  last_activity_date: z.string().regex(dateKeyRegex).nullable().optional(),
+  created_at: z.string().datetime(),
+  updated_at: z.string().datetime(),
+});
+
+const syncPayloadSchema = z.object({
+  body_daily_metrics: z.array(bodyMetricSchema).default([]),
+  mind_daily_goals: z.array(mindGoalSchema).default([]),
+  mind_goal_logs: z.array(mindLogSchema).default([]),
+  spirit_items: z.array(spiritItemSchema).default([]),
+});
+
+function formatIsoDate(value: unknown): string | null {
+  if (!value) return null;
+  if (typeof value === 'string') return value.slice(0, 10);
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  return String(value).slice(0, 10);
+}
+
+/**
+ * POST /api/sync
+ * Performs last-write-wins upsert for all 3 Trivo dimensions (Cuerpo, Mente, Espíritu)
+ * and returns the merged cloud state from Vercel Postgres / Neon.
+ */
+export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (handleCors(req, res)) return;
+  if (req.method !== 'POST') {
+    return res.status(405).json({ ok: false, error: 'Method not allowed' });
+  }
+  if (!verifyAuth(req, res)) return;
+
+  const parsed = syncPayloadSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    return res.status(400).json({
+      ok: false,
+      error: 'Invalid sync payload',
+      details: parsed.error.flatten(),
+    });
+  }
+
+  try {
+    const sql = getSql();
+    const {
+      body_daily_metrics: bodyMetrics,
+      mind_daily_goals: mindGoals,
+      mind_goal_logs: mindLogs,
+      spirit_items: spiritItems,
+    } = parsed.data;
+
+    for (const m of bodyMetrics) {
+      await sql`
+        INSERT INTO body_daily_metrics (
+          metric_date, weight_kg, body_fat_pct, bmi, steps,
+          calories_consumed, calories_burned, workout_minutes, workouts_count,
+          source, updated_at
+        )
+        VALUES (
+          ${m.metric_date}, ${m.weight_kg ?? null}, ${m.body_fat_pct ?? null}, ${m.bmi ?? null},
+          ${m.steps}, ${m.calories_consumed}, ${m.calories_burned},
+          ${m.workout_minutes}, ${m.workouts_count}, ${m.source}, ${m.updated_at}
+        )
+        ON CONFLICT (metric_date) DO UPDATE SET
+          weight_kg = EXCLUDED.weight_kg,
+          body_fat_pct = EXCLUDED.body_fat_pct,
+          bmi = EXCLUDED.bmi,
+          steps = EXCLUDED.steps,
+          calories_consumed = EXCLUDED.calories_consumed,
+          calories_burned = EXCLUDED.calories_burned,
+          workout_minutes = EXCLUDED.workout_minutes,
+          workouts_count = EXCLUDED.workouts_count,
+          source = EXCLUDED.source,
+          updated_at = EXCLUDED.updated_at
+        WHERE EXCLUDED.updated_at >= body_daily_metrics.updated_at
+      `;
+    }
+
+    for (const g of mindGoals) {
+      await sql`
+        INSERT INTO mind_daily_goals (
+          id, title, category, position, is_active, created_at, updated_at
+        )
+        VALUES (
+          ${g.id}, ${g.title}, ${g.category}, ${g.position}, ${g.is_active},
+          ${g.created_at}, ${g.updated_at}
+        )
+        ON CONFLICT (id) DO UPDATE SET
+          title = EXCLUDED.title,
+          category = EXCLUDED.category,
+          position = EXCLUDED.position,
+          is_active = EXCLUDED.is_active,
+          updated_at = EXCLUDED.updated_at
+        WHERE EXCLUDED.updated_at >= mind_daily_goals.updated_at
+      `;
+    }
+
+    for (const l of mindLogs) {
+      await sql`
+        INSERT INTO mind_goal_logs (id, goal_id, log_date, completed, updated_at)
+        VALUES (${l.id}, ${l.goal_id}, ${l.log_date}, ${l.completed}, ${l.updated_at})
+        ON CONFLICT (goal_id, log_date) DO UPDATE SET
+          completed = EXCLUDED.completed,
+          updated_at = EXCLUDED.updated_at
+        WHERE EXCLUDED.updated_at >= mind_goal_logs.updated_at
+      `;
+    }
+
+    for (const s of spiritItems) {
+      await sql`
+        INSERT INTO spirit_items (
+          id, title, media_type, status, subtitle, current_progress,
+          total_progress, season, notes, last_activity_date, created_at, updated_at
+        )
+        VALUES (
+          ${s.id}, ${s.title}, ${s.media_type}, ${s.status}, ${s.subtitle},
+          ${s.current_progress}, ${s.total_progress ?? null}, ${s.season ?? null},
+          ${s.notes}, ${s.last_activity_date ?? null}, ${s.created_at}, ${s.updated_at}
+        )
+        ON CONFLICT (id) DO UPDATE SET
+          title = EXCLUDED.title,
+          media_type = EXCLUDED.media_type,
+          status = EXCLUDED.status,
+          subtitle = EXCLUDED.subtitle,
+          current_progress = EXCLUDED.current_progress,
+          total_progress = EXCLUDED.total_progress,
+          season = EXCLUDED.season,
+          notes = EXCLUDED.notes,
+          last_activity_date = EXCLUDED.last_activity_date,
+          updated_at = EXCLUDED.updated_at
+        WHERE EXCLUDED.updated_at >= spirit_items.updated_at
+      `;
+    }
+
+    const [dbBody, dbGoals, dbLogs, dbSpirit] = await Promise.all([
+      sql`SELECT * FROM body_daily_metrics ORDER BY metric_date DESC LIMIT 90`,
+      sql`SELECT * FROM mind_daily_goals ORDER BY position ASC, created_at ASC`,
+      sql`SELECT * FROM mind_goal_logs ORDER BY log_date DESC LIMIT 500`,
+      sql`SELECT * FROM spirit_items ORDER BY updated_at DESC`,
+    ]);
+
+    return res.status(200).json({
+      ok: true,
+      synced_at: new Date().toISOString(),
+      data: {
+        body_daily_metrics: dbBody.map((row) => ({
+          metric_date: formatIsoDate(row.metric_date),
+          weight_kg: row.weight_kg != null ? Number(row.weight_kg) : null,
+          body_fat_pct: row.body_fat_pct != null ? Number(row.body_fat_pct) : null,
+          bmi: row.bmi != null ? Number(row.bmi) : null,
+          steps: Number(row.steps ?? 0),
+          calories_consumed: Number(row.calories_consumed ?? 0),
+          calories_burned: Number(row.calories_burned ?? 0),
+          workout_minutes: Number(row.workout_minutes ?? 0),
+          workouts_count: Number(row.workouts_count ?? 0),
+          source: String(row.source ?? 'apple_health'),
+          updated_at: new Date(String(row.updated_at)).toISOString(),
+        })),
+        mind_daily_goals: dbGoals.map((row) => ({
+          id: String(row.id),
+          title: String(row.title),
+          category: String(row.category),
+          position: Number(row.position ?? 0),
+          is_active: Boolean(row.is_active),
+          created_at: new Date(String(row.created_at)).toISOString(),
+          updated_at: new Date(String(row.updated_at)).toISOString(),
+        })),
+        mind_goal_logs: dbLogs.map((row) => ({
+          id: String(row.id),
+          goal_id: String(row.goal_id),
+          log_date: formatIsoDate(row.log_date),
+          completed: Boolean(row.completed),
+          updated_at: new Date(String(row.updated_at)).toISOString(),
+        })),
+        spirit_items: dbSpirit.map((row) => ({
+          id: String(row.id),
+          title: String(row.title),
+          media_type: String(row.media_type),
+          status: String(row.status),
+          subtitle: String(row.subtitle ?? ''),
+          current_progress: Number(row.current_progress ?? 0),
+          total_progress:
+            row.total_progress != null ? Number(row.total_progress) : null,
+          season: row.season != null ? Number(row.season) : null,
+          notes: String(row.notes ?? ''),
+          last_activity_date: formatIsoDate(row.last_activity_date),
+          created_at: new Date(String(row.created_at)).toISOString(),
+          updated_at: new Date(String(row.updated_at)).toISOString(),
+        })),
+      },
+    });
+  } catch (err) {
+    return res.status(500).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Sync failed',
+    });
+  }
+}

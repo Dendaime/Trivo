@@ -1,0 +1,11 @@
+# OS & Editor
+.DS_Store
+.vscode/
+.idea/
+
+# Backend / Node / Vercel
+backend/node_modules/
+backend/.vercel/
+backend/.env
+backend/.env.local
+*.log
