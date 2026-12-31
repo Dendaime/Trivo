@@ -26,6 +26,17 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.922170795808-vo2o78ibohkcoe5tjb04r0esn1il022b</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSHealthShareUsageDescription</key>
 	<string>Trivo lee tus métricas de Apple Salud (peso, grasa corporal, IMC, pasos, calorías y entrenamientos sincronizados desde Xiaomi Home/Zepp Life y Fitia) para mostrar tu equilibrio diario en Cuerpo.</string>
 	<key>NSHealthUpdateUsageDescription</key>
