@@ -9,7 +9,7 @@ class TrivoConfig {
 
   static const String apiBaseUrl = String.fromEnvironment(
     'TRIVO_API_URL',
-    defaultValue: '',
+    defaultValue: 'https://trivo-backend.vercel.app',
   );
 
   static const String googleClientId = String.fromEnvironment(
