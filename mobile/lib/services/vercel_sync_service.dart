@@ -164,4 +164,84 @@ class VercelSyncService {
       );
     }
   }
+
+  /// Fetches read-only daily Fitia nutrition summary (calorie goal, consumed, macros)
+  /// via `/api/fitia/summary?date=YYYY-MM-DD`.
+  Future<FitiaSummaryResult> fetchFitiaSummary({
+    required String baseUrl,
+    required String token,
+    required String dateKey,
+  }) async {
+    if (baseUrl.trim().isEmpty) {
+      return const FitiaSummaryResult(
+        success: false,
+        message:
+            'Configurá tu URL de Vercel en Ajustes para sincronizar macros desde Fitia.',
+      );
+    }
+
+    try {
+      final response = await _client
+          .get(
+            _buildUri(baseUrl, '/api/fitia/summary?date=$dateKey'),
+            headers: _headers(token),
+          )
+          .timeout(const Duration(seconds: 12));
+
+      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final data = (decoded['data'] as Map<String, dynamic>?) ?? decoded;
+        return FitiaSummaryResult(
+          success: true,
+          message: 'Macros sincronizados desde Fitia.',
+          caloriesConsumed: (data['calories_consumed'] as num?)?.toInt() ?? 0,
+          caloriesGoal: (data['calories_goal'] as num?)?.toInt(),
+          proteinG: (data['protein_g'] as num?)?.toDouble(),
+          proteinGoalG: (data['protein_goal_g'] as num?)?.toDouble(),
+          carbsG: (data['carbs_g'] as num?)?.toDouble(),
+          carbsGoalG: (data['carbs_goal_g'] as num?)?.toDouble(),
+          fatG: (data['fat_g'] as num?)?.toDouble(),
+          fatGoalG: (data['fat_goal_g'] as num?)?.toDouble(),
+          nutritionSource: (data['nutrition_source'] as String?) ?? 'fitia',
+        );
+      }
+
+      final errorMsg = (decoded['error'] as String?) ??
+          'Fitia respondió HTTP ${response.statusCode}.';
+      return FitiaSummaryResult(success: false, message: errorMsg);
+    } catch (e) {
+      return FitiaSummaryResult(
+        success: false,
+        message: 'No se pudo consultar Fitia vía Vercel: $e',
+      );
+    }
+  }
+}
+
+class FitiaSummaryResult {
+  const FitiaSummaryResult({
+    required this.success,
+    required this.message,
+    this.caloriesConsumed = 0,
+    this.caloriesGoal,
+    this.proteinG,
+    this.proteinGoalG,
+    this.carbsG,
+    this.carbsGoalG,
+    this.fatG,
+    this.fatGoalG,
+    this.nutritionSource = 'fitia',
+  });
+
+  final bool success;
+  final String message;
+  final int caloriesConsumed;
+  final int? caloriesGoal;
+  final double? proteinG;
+  final double? proteinGoalG;
+  final double? carbsG;
+  final double? carbsGoalG;
+  final double? fatG;
+  final double? fatGoalG;
+  final String nutritionSource;
 }

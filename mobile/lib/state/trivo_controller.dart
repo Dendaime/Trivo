@@ -519,6 +519,37 @@ class TrivoController extends ChangeNotifier {
     await _storage.saveBodyMetrics(_bodyMetrics);
   }
 
+  Future<FitiaSummaryResult> syncFitiaNutrition() async {
+    final result = await _vercelSyncService.fetchFitiaSummary(
+      baseUrl: _settings.vercelApiUrl,
+      token: _settings.vercelApiToken,
+      dateKey: todayKey,
+    );
+
+    if (result.success) {
+      final current = todayBodyMetric;
+      _upsertBodyMetricInMemory(
+        current.copyWith(
+          caloriesConsumed: result.caloriesConsumed,
+          caloriesGoal: result.caloriesGoal,
+          proteinG: result.proteinG,
+          proteinGoalG: result.proteinGoalG,
+          carbsG: result.carbsG,
+          carbsGoalG: result.carbsGoalG,
+          fatG: result.fatG,
+          fatGoalG: result.fatGoalG,
+          nutritionSource: result.nutritionSource,
+          updatedAt: _clock(),
+        ),
+      );
+      await _storage.saveBodyMetrics(_bodyMetrics);
+    }
+
+    _statusMessage = result.message;
+    notifyListeners();
+    return result;
+  }
+
   /// Generates realistic 7-day sample metrics (simulating Xiaomi Home + Fitia via Apple Health)
   /// so users can preview charts on Simulator/Web before running on a physical iPhone.
   Future<void> loadSampleBodyMetrics() async {
@@ -526,7 +557,10 @@ class TrivoController extends ChangeNotifier {
     final weights = [76.8, 76.6, 76.5, 76.3, 76.4, 76.1, 75.9];
     final stepsList = [6420, 8910, 7350, 10240, 8120, 9450, 7840];
     final burned = [380, 520, 410, 610, 470, 560, 430];
-    final consumed = [2150, 2050, 2240, 2100, 1980, 2080, 1890];
+    final consumed = [2150, 2050, 2240, 2100, 1980, 2080, 1780];
+    final proteins = [158.0, 162.0, 149.0, 170.0, 155.0, 164.0, 132.0];
+    final carbs = [215.0, 198.0, 232.0, 205.0, 190.0, 202.0, 176.0];
+    final fats = [68.0, 64.0, 74.0, 66.0, 62.0, 65.0, 54.0];
     final workouts = [0, 45, 0, 60, 35, 50, 40];
 
     for (var i = 0; i < 7; i++) {
@@ -540,16 +574,25 @@ class TrivoController extends ChangeNotifier {
           bmi: double.parse((weights[i] / (1.76 * 1.76)).toStringAsFixed(1)),
           steps: stepsList[i],
           caloriesConsumed: consumed[i],
+          caloriesGoal: 2200,
           caloriesBurned: burned[i],
+          proteinG: proteins[i],
+          proteinGoalG: 165.0,
+          carbsG: carbs[i],
+          carbsGoalG: 220.0,
+          fatG: fats[i],
+          fatGoalG: 70.0,
           workoutMinutes: workouts[i],
           workoutsCount: workouts[i] > 0 ? 1 : 0,
           source: 'sample',
+          nutritionSource: 'fitia',
           updatedAt: _clock(),
         ),
       );
     }
     _settings = _settings.copyWith(demoBodyDataEnabled: true);
-    _statusMessage = 'Datos de ejemplo cargados (simulando Xiaomi Home + Fitia vía Apple Salud).';
+    _statusMessage =
+        'Datos de ejemplo cargados (Xiaomi Home + Fitia + Apple Salud).';
     notifyListeners();
     await Future.wait([
       _storage.saveBodyMetrics(_bodyMetrics),

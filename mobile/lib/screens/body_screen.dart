@@ -240,6 +240,20 @@ class BodyScreen extends StatelessWidget {
         ),
         const SizedBox(height: 16),
 
+        // Nutrición · Fitia (Read-only integration card)
+        _FitiaNutritionCard(
+          metric: todayMetric,
+          onSyncFitia: () async {
+            final res = await controller.syncFitiaNutrition();
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(res.message)),
+              );
+            }
+          },
+        ),
+        const SizedBox(height: 16),
+
         // 7-day Steps & Weight Trend Card
         ChromeCard(
           child: Column(
@@ -600,6 +614,220 @@ class _BiometricCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _FitiaNutritionCard extends StatelessWidget {
+  const _FitiaNutritionCard({
+    required this.metric,
+    required this.onSyncFitia,
+  });
+
+  final BodyDailyMetric metric;
+  final VoidCallback onSyncFitia;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final goal = metric.caloriesGoal;
+    final consumed = metric.caloriesConsumed;
+    final remaining = metric.caloriesRemaining;
+    final isOver = remaining != null && remaining < 0;
+    final kcalRatio =
+        (goal != null && goal > 0) ? (consumed / goal).clamp(0.0, 1.0) : 0.0;
+
+    return ChromeCard(
+      accentColor: TrivoColors.bodyPrimary,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const PillarBadge(
+                label: 'Nutrición · Fitia',
+                color: TrivoColors.bodyPrimary,
+                icon: Icons.pie_chart_outline_rounded,
+              ),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: onSyncFitia,
+                icon: const Icon(Icons.sync_rounded, size: 16),
+                label: const Text('Fitia'),
+                style: TextButton.styleFrom(
+                  foregroundColor: TrivoColors.bodyPrimary,
+                  visualDensity: VisualDensity.compact,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (!metric.hasNutritionData)
+            Text(
+              'Cargá tus comidas en Fitia como siempre y sincronizá acá para ver tus calorías disponibles y macros del día.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
+              ),
+            )
+          else ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        goal != null
+                            ? '$consumed / $goal kcal'
+                            : '$consumed kcal consumidas',
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.3,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Registrado en Fitia (solo lectura)',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurface
+                              .withValues(alpha: 0.56),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (remaining != null)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: (isOver
+                              ? Colors.orange
+                              : TrivoColors.spiritPrimary)
+                          .withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      isOver
+                          ? '+${remaining.abs()} kcal exceso'
+                          : '$remaining kcal disp.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: isOver
+                            ? Colors.orange
+                            : TrivoColors.spiritPrimary,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            if (goal != null && goal > 0) ...[
+              const SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: LinearProgressIndicator(
+                  value: kcalRatio,
+                  minHeight: 8,
+                  backgroundColor:
+                      TrivoColors.bodyPrimary.withValues(alpha: 0.14),
+                  valueColor: AlwaysStoppedAnimation<Color>(
+                    isOver ? Colors.orange : TrivoColors.bodyPrimary,
+                  ),
+                ),
+              ),
+            ],
+            if (metric.proteinG != null ||
+                metric.carbsG != null ||
+                metric.fatG != null) ...[
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: _MacroColumn(
+                      label: 'Proteína',
+                      value: metric.proteinG,
+                      goal: metric.proteinGoalG,
+                      color: TrivoColors.bodyPrimary,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _MacroColumn(
+                      label: 'Carbos',
+                      value: metric.carbsG,
+                      goal: metric.carbsGoalG,
+                      color: TrivoColors.mindPrimary,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _MacroColumn(
+                      label: 'Grasas',
+                      value: metric.fatG,
+                      goal: metric.fatGoalG,
+                      color: TrivoColors.spiritPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _MacroColumn extends StatelessWidget {
+  const _MacroColumn({
+    required this.label,
+    required this.value,
+    required this.goal,
+    required this.color,
+  });
+
+  final String label;
+  final double? value;
+  final double? goal;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final v = value ?? 0;
+    final ratio = (goal != null && goal! > 0) ? (v / goal!).clamp(0.0, 1.0) : 0.0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: theme.colorScheme.onSurface.withValues(alpha: 0.62),
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          goal != null
+              ? '${v.round()}/${goal!.round()}g'
+              : '${v.round()}g',
+          style: theme.textTheme.labelLarge?.copyWith(
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 5),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(999),
+          child: LinearProgressIndicator(
+            value: ratio,
+            minHeight: 5,
+            backgroundColor: color.withValues(alpha: 0.14),
+            valueColor: AlwaysStoppedAnimation<Color>(color),
+          ),
+        ),
+      ],
     );
   }
 }

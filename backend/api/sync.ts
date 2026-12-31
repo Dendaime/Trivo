@@ -12,10 +12,18 @@ const bodyMetricSchema = z.object({
   bmi: z.number().nullable().optional(),
   steps: z.number().int().min(0).default(0),
   calories_consumed: z.number().int().min(0).default(0),
+  calories_goal: z.number().int().min(0).nullable().optional(),
   calories_burned: z.number().int().min(0).default(0),
+  protein_g: z.number().min(0).nullable().optional(),
+  protein_goal_g: z.number().min(0).nullable().optional(),
+  carbs_g: z.number().min(0).nullable().optional(),
+  carbs_goal_g: z.number().min(0).nullable().optional(),
+  fat_g: z.number().min(0).nullable().optional(),
+  fat_goal_g: z.number().min(0).nullable().optional(),
   workout_minutes: z.number().int().min(0).default(0),
   workouts_count: z.number().int().min(0).default(0),
   source: z.string().max(40).default('apple_health'),
+  nutrition_source: z.string().max(40).nullable().optional(),
   updated_at: z.string().datetime(),
 });
 
@@ -100,13 +108,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       await sql`
         INSERT INTO body_daily_metrics (
           metric_date, weight_kg, body_fat_pct, bmi, steps,
-          calories_consumed, calories_burned, workout_minutes, workouts_count,
-          source, updated_at
+          calories_consumed, calories_goal, calories_burned,
+          protein_g, protein_goal_g, carbs_g, carbs_goal_g, fat_g, fat_goal_g,
+          workout_minutes, workouts_count, source, nutrition_source, updated_at
         )
         VALUES (
           ${m.metric_date}, ${m.weight_kg ?? null}, ${m.body_fat_pct ?? null}, ${m.bmi ?? null},
-          ${m.steps}, ${m.calories_consumed}, ${m.calories_burned},
-          ${m.workout_minutes}, ${m.workouts_count}, ${m.source}, ${m.updated_at}
+          ${m.steps}, ${m.calories_consumed}, ${m.calories_goal ?? null}, ${m.calories_burned},
+          ${m.protein_g ?? null}, ${m.protein_goal_g ?? null}, ${m.carbs_g ?? null},
+          ${m.carbs_goal_g ?? null}, ${m.fat_g ?? null}, ${m.fat_goal_g ?? null},
+          ${m.workout_minutes}, ${m.workouts_count}, ${m.source}, ${m.nutrition_source ?? null}, ${m.updated_at}
         )
         ON CONFLICT (metric_date) DO UPDATE SET
           weight_kg = EXCLUDED.weight_kg,
@@ -114,10 +125,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           bmi = EXCLUDED.bmi,
           steps = EXCLUDED.steps,
           calories_consumed = EXCLUDED.calories_consumed,
+          calories_goal = EXCLUDED.calories_goal,
           calories_burned = EXCLUDED.calories_burned,
+          protein_g = EXCLUDED.protein_g,
+          protein_goal_g = EXCLUDED.protein_goal_g,
+          carbs_g = EXCLUDED.carbs_g,
+          carbs_goal_g = EXCLUDED.carbs_goal_g,
+          fat_g = EXCLUDED.fat_g,
+          fat_goal_g = EXCLUDED.fat_goal_g,
           workout_minutes = EXCLUDED.workout_minutes,
           workouts_count = EXCLUDED.workouts_count,
           source = EXCLUDED.source,
+          nutrition_source = EXCLUDED.nutrition_source,
           updated_at = EXCLUDED.updated_at
         WHERE EXCLUDED.updated_at >= body_daily_metrics.updated_at
       `;
@@ -197,10 +216,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           bmi: row.bmi != null ? Number(row.bmi) : null,
           steps: Number(row.steps ?? 0),
           calories_consumed: Number(row.calories_consumed ?? 0),
+          calories_goal:
+            row.calories_goal != null ? Number(row.calories_goal) : null,
           calories_burned: Number(row.calories_burned ?? 0),
+          protein_g: row.protein_g != null ? Number(row.protein_g) : null,
+          protein_goal_g:
+            row.protein_goal_g != null ? Number(row.protein_goal_g) : null,
+          carbs_g: row.carbs_g != null ? Number(row.carbs_g) : null,
+          carbs_goal_g:
+            row.carbs_goal_g != null ? Number(row.carbs_goal_g) : null,
+          fat_g: row.fat_g != null ? Number(row.fat_g) : null,
+          fat_goal_g: row.fat_goal_g != null ? Number(row.fat_goal_g) : null,
           workout_minutes: Number(row.workout_minutes ?? 0),
           workouts_count: Number(row.workouts_count ?? 0),
           source: String(row.source ?? 'apple_health'),
+          nutrition_source:
+            row.nutrition_source != null ? String(row.nutrition_source) : null,
           updated_at: new Date(String(row.updated_at)).toISOString(),
         })),
         mind_daily_goals: dbGoals.map((row) => ({

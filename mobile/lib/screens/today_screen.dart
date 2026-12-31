@@ -231,6 +231,13 @@ class TodayScreen extends StatelessWidget {
                           : '--',
                     ),
                   ),
+                  if (bodyToday.caloriesRemaining != null)
+                    Expanded(
+                      child: _QuickStatTile(
+                        label: 'Kcal disp.',
+                        value: '${bodyToday.caloriesRemaining}',
+                      ),
+                    ),
                 ],
               ),
             ],

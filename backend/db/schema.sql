@@ -8,10 +8,18 @@ CREATE TABLE IF NOT EXISTS body_daily_metrics (
   bmi               NUMERIC(4, 1),
   steps             INTEGER NOT NULL DEFAULT 0 CHECK (steps >= 0),
   calories_consumed INTEGER NOT NULL DEFAULT 0 CHECK (calories_consumed >= 0),
+  calories_goal     INTEGER CHECK (calories_goal IS NULL OR calories_goal >= 0),
   calories_burned   INTEGER NOT NULL DEFAULT 0 CHECK (calories_burned >= 0),
+  protein_g         NUMERIC(6, 1),
+  protein_goal_g    NUMERIC(6, 1),
+  carbs_g           NUMERIC(6, 1),
+  carbs_goal_g      NUMERIC(6, 1),
+  fat_g             NUMERIC(6, 1),
+  fat_goal_g        NUMERIC(6, 1),
   workout_minutes   INTEGER NOT NULL DEFAULT 0 CHECK (workout_minutes >= 0),
   workouts_count    INTEGER NOT NULL DEFAULT 0 CHECK (workouts_count >= 0),
   source            TEXT NOT NULL DEFAULT 'apple_health',
+  nutrition_source  TEXT,
   updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
