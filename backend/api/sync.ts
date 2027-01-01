@@ -27,17 +27,17 @@ const bodyMetricSchema = z.object({
   updated_at: z.string().datetime(),
 });
 
-const mindGoalSchema = z.object({
+const dailyGoalSchema = z.object({
   id: z.string().min(1).max(128),
   title: z.string().min(1).max(200),
-  category: z.string().max(60).default('Enfoque'),
+  category: z.string().max(60).default('General'),
   position: z.number().int().default(0),
   is_active: z.boolean().default(true),
   created_at: z.string().datetime(),
   updated_at: z.string().datetime(),
 });
 
-const mindLogSchema = z.object({
+const goalLogSchema = z.object({
   id: z.string().min(1).max(128),
   goal_id: z.string().min(1).max(128),
   log_date: z.string().regex(dateKeyRegex),
@@ -45,26 +45,12 @@ const mindLogSchema = z.object({
   updated_at: z.string().datetime(),
 });
 
-const spiritItemSchema = z.object({
-  id: z.string().min(1).max(128),
-  title: z.string().min(1).max(200),
-  media_type: z.enum(['book', 'screen', 'game']),
-  status: z.enum(['backlog', 'in_progress', 'completed']),
-  subtitle: z.string().max(160).default(''),
-  current_progress: z.number().int().min(0).default(0),
-  total_progress: z.number().int().min(0).nullable().optional(),
-  season: z.number().int().min(0).nullable().optional(),
-  notes: z.string().max(1000).default(''),
-  last_activity_date: z.string().regex(dateKeyRegex).nullable().optional(),
-  created_at: z.string().datetime(),
-  updated_at: z.string().datetime(),
-});
-
 const syncPayloadSchema = z.object({
   body_daily_metrics: z.array(bodyMetricSchema).default([]),
-  mind_daily_goals: z.array(mindGoalSchema).default([]),
-  mind_goal_logs: z.array(mindLogSchema).default([]),
-  spirit_items: z.array(spiritItemSchema).default([]),
+  mind_daily_goals: z.array(dailyGoalSchema).default([]),
+  mind_goal_logs: z.array(goalLogSchema).default([]),
+  spirit_items: z.array(dailyGoalSchema).default([]),
+  spirit_goal_logs: z.array(goalLogSchema).default([]),
 });
 
 function formatIsoDate(value: unknown): string | null {
@@ -102,6 +88,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       mind_daily_goals: mindGoals,
       mind_goal_logs: mindLogs,
       spirit_items: spiritItems,
+      spirit_goal_logs: spiritLogs,
     } = parsed.data;
 
     for (const m of bodyMetrics) {
@@ -175,34 +162,39 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     for (const s of spiritItems) {
       await sql`
         INSERT INTO spirit_items (
-          id, title, media_type, status, subtitle, current_progress,
-          total_progress, season, notes, last_activity_date, created_at, updated_at
+          id, title, category, position, is_active, created_at, updated_at
         )
         VALUES (
-          ${s.id}, ${s.title}, ${s.media_type}, ${s.status}, ${s.subtitle},
-          ${s.current_progress}, ${s.total_progress ?? null}, ${s.season ?? null},
-          ${s.notes}, ${s.last_activity_date ?? null}, ${s.created_at}, ${s.updated_at}
+          ${s.id}, ${s.title}, ${s.category}, ${s.position}, ${s.is_active},
+          ${s.created_at}, ${s.updated_at}
         )
         ON CONFLICT (id) DO UPDATE SET
           title = EXCLUDED.title,
-          media_type = EXCLUDED.media_type,
-          status = EXCLUDED.status,
-          subtitle = EXCLUDED.subtitle,
-          current_progress = EXCLUDED.current_progress,
-          total_progress = EXCLUDED.total_progress,
-          season = EXCLUDED.season,
-          notes = EXCLUDED.notes,
-          last_activity_date = EXCLUDED.last_activity_date,
+          category = EXCLUDED.category,
+          position = EXCLUDED.position,
+          is_active = EXCLUDED.is_active,
           updated_at = EXCLUDED.updated_at
         WHERE EXCLUDED.updated_at >= spirit_items.updated_at
       `;
     }
 
-    const [dbBody, dbGoals, dbLogs, dbSpirit] = await Promise.all([
+    for (const l of spiritLogs) {
+      await sql`
+        INSERT INTO spirit_goal_logs (id, goal_id, log_date, completed, updated_at)
+        VALUES (${l.id}, ${l.goal_id}, ${l.log_date}, ${l.completed}, ${l.updated_at})
+        ON CONFLICT (goal_id, log_date) DO UPDATE SET
+          completed = EXCLUDED.completed,
+          updated_at = EXCLUDED.updated_at
+        WHERE EXCLUDED.updated_at >= spirit_goal_logs.updated_at
+      `;
+    }
+
+    const [dbBody, dbGoals, dbLogs, dbSpirit, dbSpiritLogs] = await Promise.all([
       sql`SELECT * FROM body_daily_metrics ORDER BY metric_date DESC LIMIT 90`,
       sql`SELECT * FROM mind_daily_goals ORDER BY position ASC, created_at ASC`,
       sql`SELECT * FROM mind_goal_logs ORDER BY log_date DESC LIMIT 500`,
-      sql`SELECT * FROM spirit_items ORDER BY updated_at DESC`,
+      sql`SELECT * FROM spirit_items ORDER BY position ASC, created_at ASC`,
+      sql`SELECT * FROM spirit_goal_logs ORDER BY log_date DESC LIMIT 500`,
     ]);
 
     return res.status(200).json({
@@ -253,16 +245,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         spirit_items: dbSpirit.map((row) => ({
           id: String(row.id),
           title: String(row.title),
-          media_type: String(row.media_type),
-          status: String(row.status),
-          subtitle: String(row.subtitle ?? ''),
-          current_progress: Number(row.current_progress ?? 0),
-          total_progress:
-            row.total_progress != null ? Number(row.total_progress) : null,
-          season: row.season != null ? Number(row.season) : null,
-          notes: String(row.notes ?? ''),
-          last_activity_date: formatIsoDate(row.last_activity_date),
+          category: String(row.category),
+          position: Number(row.position ?? 0),
+          is_active: Boolean(row.is_active),
           created_at: new Date(String(row.created_at)).toISOString(),
+          updated_at: new Date(String(row.updated_at)).toISOString(),
+        })),
+        spirit_goal_logs: dbSpiritLogs.map((row) => ({
+          id: String(row.id),
+          goal_id: String(row.goal_id),
+          log_date: formatIsoDate(row.log_date),
+          completed: Boolean(row.completed),
           updated_at: new Date(String(row.updated_at)).toISOString(),
         })),
       },

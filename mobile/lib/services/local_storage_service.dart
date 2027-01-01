@@ -11,36 +11,37 @@ class TrivoLocalSnapshot {
     required this.mindGoals,
     required this.mindLogs,
     required this.spiritItems,
+    required this.spiritLogs,
     required this.settings,
-    required this.isInitialized,
   });
 
   final List<BodyDailyMetric> bodyMetrics;
   final List<MindDailyGoal> mindGoals;
   final List<MindGoalLog> mindLogs;
   final List<SpiritItem> spiritItems;
+  final List<SpiritGoalLog> spiritLogs;
   final TrivoSettings settings;
-  final bool isInitialized;
 }
 
 /// Offline-first local persistence backed by SharedPreferences.
 /// Keeps Trivo fast and 100% functional without network or cloud login.
 class LocalStorageService {
-  static const _kInitialized = 'trivo_initialized_v1';
   static const _kBodyMetrics = 'trivo_body_metrics_v1';
   static const _kMindGoals = 'trivo_mind_goals_v1';
   static const _kMindLogs = 'trivo_mind_logs_v1';
-  static const _kSpiritItems = 'trivo_spirit_items_v1';
+  // v2 starts clean after removing book/series/game shelf schema.
+  static const _kSpiritItems = 'trivo_spirit_items_v2';
+  static const _kSpiritLogs = 'trivo_spirit_logs_v1';
   static const _kSettings = 'trivo_settings_v1';
 
   Future<TrivoLocalSnapshot> loadAll() async {
     final prefs = await SharedPreferences.getInstance();
-    final isInitialized = prefs.getBool(_kInitialized) ?? false;
 
     final bodyRaw = prefs.getString(_kBodyMetrics);
     final goalsRaw = prefs.getString(_kMindGoals);
     final logsRaw = prefs.getString(_kMindLogs);
     final spiritRaw = prefs.getString(_kSpiritItems);
+    final spiritLogsRaw = prefs.getString(_kSpiritLogs);
     final settingsRaw = prefs.getString(_kSettings);
 
     return TrivoLocalSnapshot(
@@ -48,18 +49,13 @@ class LocalStorageService {
       mindGoals: _decodeList(goalsRaw, MindDailyGoal.fromJson),
       mindLogs: _decodeList(logsRaw, MindGoalLog.fromJson),
       spiritItems: _decodeList(spiritRaw, SpiritItem.fromJson),
+      spiritLogs: _decodeList(spiritLogsRaw, SpiritGoalLog.fromJson),
       settings: settingsRaw != null
           ? TrivoSettings.fromJson(
               jsonDecode(settingsRaw) as Map<String, dynamic>,
             )
           : const TrivoSettings(),
-      isInitialized: isInitialized,
     );
-  }
-
-  Future<void> markInitialized() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_kInitialized, true);
   }
 
   Future<void> saveBodyMetrics(List<BodyDailyMetric> metrics) async {
@@ -91,6 +87,14 @@ class LocalStorageService {
     await prefs.setString(
       _kSpiritItems,
       jsonEncode(items.map((e) => e.toJson()).toList()),
+    );
+  }
+
+  Future<void> saveSpiritLogs(List<SpiritGoalLog> logs) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _kSpiritLogs,
+      jsonEncode(logs.map((e) => e.toJson()).toList()),
     );
   }
 

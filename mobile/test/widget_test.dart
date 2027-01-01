@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:trivo/app.dart';
 import 'package:trivo/models/body_metric.dart';
-import 'package:trivo/models/spirit_item.dart';
 import 'package:trivo/state/trivo_controller.dart';
 
 void main() {
@@ -12,19 +11,27 @@ void main() {
   });
 
   group('TrivoController core behavior', () {
-    test('seeds starter victories and spirit shelves on first launch', () async {
-      final controller = TrivoController(clock: () => DateTime(2026, 12, 31, 10));
+    test('starts completely clean without seeded example items', () async {
+      final controller = TrivoController(clock: () => DateTime(2027, 1, 1, 10));
       await controller.initialize();
 
-      expect(controller.activeMindGoals.length, 3);
-      expect(controller.spiritItems.length, 3);
+      expect(controller.activeMindGoals, isEmpty);
+      expect(controller.activeSpiritItems, isEmpty);
+      expect(controller.bodyMetrics, isEmpty);
+      expect(controller.mindMissingMinimum, 3);
+      expect(controller.spiritMissingMinimum, 3);
       expect(controller.todayMindScore, 0.0);
-      expect(controller.todaySpiritScore, closeTo(0.3, 0.01));
+      expect(controller.todaySpiritScore, 0.0);
     });
 
     test('toggling Mind victories updates daily score and streak', () async {
-      final controller = TrivoController(clock: () => DateTime(2026, 12, 31, 10));
+      final controller = TrivoController(clock: () => DateTime(2027, 1, 1, 10));
       await controller.initialize();
+
+      await controller.addMindGoal(title: 'Meta 1', category: 'Enfoque');
+      await controller.addMindGoal(title: 'Meta 2', category: 'Enfoque');
+      await controller.addMindGoal(title: 'Meta 3', category: 'Aprendizaje');
+      expect(controller.mindMissingMinimum, 0);
 
       final firstId = controller.activeMindGoals.first.id;
       final secondId = controller.activeMindGoals[1].id;
@@ -38,29 +45,44 @@ void main() {
       expect(controller.mindCurrentStreak, 1);
     });
 
-    test('quick advancing Spirit item updates progress and marks completed at total', () async {
-      final controller = TrivoController(clock: () => DateTime(2026, 12, 31, 10));
+    test('Espíritu works like Mente with daily check-ins and streak', () async {
+      final controller = TrivoController(clock: () => DateTime(2027, 1, 1, 10));
       await controller.initialize();
 
-      await controller.addSpiritItem(
-        title: 'Dune',
-        mediaType: SpiritMediaType.book,
-        status: SpiritStatus.inProgress,
-        currentProgress: 95,
-        totalProgress: 100,
-      );
+      await controller.addSpiritItem(title: 'Pausa 1', category: 'Descanso');
+      await controller.addSpiritItem(title: 'Pausa 2', category: 'Bienestar');
+      await controller.addSpiritItem(title: 'Pausa 3', category: 'Creatividad');
+      expect(controller.spiritMissingMinimum, 0);
 
-      final dune = controller.spiritItems.firstWhere((e) => e.title == 'Dune');
-      await controller.quickAdvanceSpiritItem(dune.id);
+      final firstId = controller.activeSpiritItems.first.id;
+      final secondId = controller.activeSpiritItems[1].id;
 
-      final updated = controller.spiritItems.firstWhere((e) => e.id == dune.id);
-      expect(updated.currentProgress, 100);
-      expect(updated.status, SpiritStatus.completed);
-      expect(controller.todaySpiritScore, 1.0);
+      await controller.toggleSpiritItemToday(firstId);
+      expect(controller.todaySpiritCompletedCount, 1);
+      expect(controller.todaySpiritScore, closeTo(1 / 3, 0.01));
+
+      await controller.toggleSpiritItemToday(secondId);
+      expect(controller.todaySpiritCompletedCount, 2);
+      expect(controller.spiritCurrentStreak, 1);
+    });
+
+    test('supports adding and removing custom categories for Mente & Espíritu', () async {
+      final controller = TrivoController(clock: () => DateTime(2027, 1, 1, 10));
+      await controller.initialize();
+
+      await controller.addMindCategory('Estudio');
+      expect(controller.settings.mindCategories, contains('Estudio'));
+      await controller.removeMindCategory('Estudio');
+      expect(controller.settings.mindCategories, isNot(contains('Estudio')));
+
+      await controller.addSpiritCategory('Familia');
+      expect(controller.settings.spiritCategories, contains('Familia'));
+      await controller.removeSpiritCategory('Familia');
+      expect(controller.settings.spiritCategories, isNot(contains('Familia')));
     });
 
     test('saving Cuerpo manual metrics updates todayBodyScore', () async {
-      final controller = TrivoController(clock: () => DateTime(2026, 12, 31, 10));
+      final controller = TrivoController(clock: () => DateTime(2027, 1, 1, 10));
       await controller.initialize();
 
       await controller.saveManualBodyMetric(
@@ -81,8 +103,8 @@ void main() {
     });
   });
 
-  testWidgets('TrivoApp renders Hoy and navigates across all 3 dimensions', (tester) async {
-    final controller = TrivoController(clock: () => DateTime(2026, 12, 31, 10));
+  testWidgets('TrivoApp renders clean screens and opens Settings with categories & reminders', (tester) async {
+    final controller = TrivoController(clock: () => DateTime(2027, 1, 1, 10));
     await tester.pumpWidget(TrivoApp(controller: controller));
     await tester.pumpAndSettle();
 
@@ -95,20 +117,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Hub Apple Health (HealthKit)'), findsOneWidget);
 
-    // Navigate to Mente
+    // Navigate to Mente (empty clean start with minimum-3 nudge)
     await tester.tap(find.text('Mente').last);
     await tester.pumpAndSettle();
+    expect(find.text('Agregá al menos 3 ítems en Mente para empezar.'), findsOneWidget);
     expect(find.text('Resumen semanal (7 días)'), findsOneWidget);
 
-    // Navigate to Espíritu
+    // Navigate to Espíritu (unified with Mente, empty clean start with minimum-3 nudge)
     await tester.tap(find.text('Espíritu').last);
     await tester.pumpAndSettle();
-    expect(find.text('Anti-parálisis de elección'), findsOneWidget);
+    expect(find.text('Agregá al menos 3 ítems en Espíritu para empezar.'), findsOneWidget);
+    expect(find.text('Resumen semanal (7 días)'), findsOneWidget);
 
     // Open Settings sheet
     await tester.tap(find.byIcon(Icons.tune_rounded));
     await tester.pumpAndSettle();
     expect(find.text('Ajustes de Trivo'), findsOneWidget);
+    expect(find.text('Categorías predefinidas'), findsOneWidget);
+    expect(find.text('Recordatorios diarios'), findsOneWidget);
     expect(find.text('Cuenta en la nube (Vercel)'), findsOneWidget);
   });
 }

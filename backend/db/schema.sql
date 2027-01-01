@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS body_daily_metrics (
 CREATE TABLE IF NOT EXISTS mind_daily_goals (
   id          TEXT PRIMARY KEY,
   title       TEXT NOT NULL,
-  category    TEXT NOT NULL DEFAULT 'Enfoque',
+  category    TEXT NOT NULL DEFAULT 'General',
   position    INTEGER NOT NULL DEFAULT 0,
   is_active   BOOLEAN NOT NULL DEFAULT TRUE,
   created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -53,18 +53,22 @@ CREATE TABLE IF NOT EXISTS mind_goal_logs (
 );
 
 CREATE TABLE IF NOT EXISTS spirit_items (
-  id                 TEXT PRIMARY KEY,
-  title              TEXT NOT NULL,
-  media_type         TEXT NOT NULL CHECK (media_type IN ('book', 'screen', 'game')),
-  status             TEXT NOT NULL CHECK (status IN ('backlog', 'in_progress', 'completed')),
-  subtitle           TEXT NOT NULL DEFAULT '',
-  current_progress   INTEGER NOT NULL DEFAULT 0 CHECK (current_progress >= 0),
-  total_progress     INTEGER CHECK (total_progress IS NULL OR total_progress >= 0),
-  season             INTEGER CHECK (season IS NULL OR season >= 0),
-  notes              TEXT NOT NULL DEFAULT '',
-  last_activity_date DATE,
-  created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  id          TEXT PRIMARY KEY,
+  title       TEXT NOT NULL,
+  category    TEXT NOT NULL DEFAULT 'General',
+  position    INTEGER NOT NULL DEFAULT 0,
+  is_active   BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS spirit_goal_logs (
+  id          TEXT PRIMARY KEY,
+  goal_id     TEXT NOT NULL REFERENCES spirit_items(id) ON DELETE CASCADE,
+  log_date    DATE NOT NULL,
+  completed   BOOLEAN NOT NULL DEFAULT FALSE,
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (goal_id, log_date)
 );
 
 CREATE INDEX IF NOT EXISTS idx_body_daily_metrics_updated
@@ -73,5 +77,5 @@ CREATE INDEX IF NOT EXISTS idx_body_daily_metrics_updated
 CREATE INDEX IF NOT EXISTS idx_mind_goal_logs_date
   ON mind_goal_logs (log_date DESC);
 
-CREATE INDEX IF NOT EXISTS idx_spirit_items_shelf_status
-  ON spirit_items (media_type, status, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_spirit_goal_logs_date
+  ON spirit_goal_logs (log_date DESC);

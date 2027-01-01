@@ -2,22 +2,15 @@ import 'package:material_ui/material_ui.dart';
 import '../models/mind_goal.dart';
 import '../state/trivo_controller.dart';
 import '../theme/trivo_theme.dart';
+import '../widgets/category_selector_bar.dart';
 import '../widgets/chrome_card.dart';
 
-/// Mente (Mind - Blue/Cyan) screen focused on 3 to 5 daily concrete victories
-/// ("dopamina limpia"), simple streak tracking, and 7-day weekly fulfillment.
+/// Mente (Mind - Blue/Cyan) screen focused on daily concrete victories
+/// (minimum 3 recommended), streak tracking, and 7-day weekly fulfillment.
 class MindScreen extends StatelessWidget {
   const MindScreen({super.key, required this.controller});
 
   final TrivoController controller;
-
-  static const _templates = [
-    ('Ordenar la habitación', 'Entorno'),
-    ('Ver 1 video de un curso', 'Aprendizaje'),
-    ('Avanzar 30 min en una habilidad', 'Enfoque'),
-    ('Leer 15 min sin celular', 'Lectura'),
-    ('Planificar las 3 prioridades de mañana', 'Claridad'),
-  ];
 
   @override
   Widget build(BuildContext context) {
@@ -25,6 +18,7 @@ class MindScreen extends StatelessWidget {
     final goals = controller.activeMindGoals;
     final completedToday = controller.todayMindCompletedCount;
     final weekly = controller.mindLast7Days;
+    final missing = controller.mindMissingMinimum;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
@@ -51,6 +45,43 @@ class MindScreen extends StatelessWidget {
         ),
         const SizedBox(height: 14),
 
+        // Minimum 3 goals banner
+        if (missing > 0) ...[
+          ChromeCard(
+            accentColor: TrivoColors.mindPrimary,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.info_outline_rounded,
+                  color: TrivoColors.mindPrimary,
+                  size: 20,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    missing == TrivoController.minDailyGoals
+                        ? 'Agregá al menos 3 ítems en Mente para empezar.'
+                        : 'Te ${missing == 1 ? 'falta 1 ítem' : 'faltan $missing ítems'} para completar el mínimo de 3 en Mente.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => _openGoalDialog(context),
+                  style: TextButton.styleFrom(
+                    foregroundColor: TrivoColors.mindPrimary,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  child: const Text('Agregar'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+
         // Daily progress & streak summary
         ChromeCard(
           accentColor: TrivoColors.mindPrimary,
@@ -69,8 +100,8 @@ class MindScreen extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(
                       goals.length <= 5
-                          ? 'Dopamina limpia: pocas victorias concretas, cero listas eternas.'
-                          : 'Sugerencia: mantené entre 3 y 5 victorias activas para evitar saturación.',
+                          ? 'Mínimo 3 metas concretas para mantener foco diario.'
+                          : 'Sugerencia: mantené entre 3 y 5 metas activas para evitar saturación.',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurface
                             .withValues(alpha: 0.65),
@@ -118,7 +149,7 @@ class MindScreen extends StatelessWidget {
         ),
         const SizedBox(height: 14),
 
-        // Daily victories checklist
+        // Daily checklist
         if (goals.isEmpty)
           ChromeCard(
             child: Column(
@@ -130,14 +161,14 @@ class MindScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Sin victorias definidas aún',
+                  'Sin metas cargadas todavía',
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Elegí 3 a 5 metas concretas que te den una sensación real de avance hoy.',
+                  'Tocá "Nueva" para definir tus primeras 3 metas diarias de Mente.',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
@@ -274,8 +305,9 @@ class MindScreen extends StatelessWidget {
                               child: Align(
                                 alignment: Alignment.bottomCenter,
                                 child: FractionallySizedBox(
-                                  heightFactor:
-                                      day.ratio > 0 ? day.ratio.clamp(0.12, 1.0) : 0.08,
+                                  heightFactor: day.ratio > 0
+                                      ? day.ratio.clamp(0.12, 1.0)
+                                      : 0.08,
                                   child: Container(
                                     decoration: BoxDecoration(
                                       borderRadius: BorderRadius.circular(8),
@@ -314,40 +346,6 @@ class MindScreen extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 16),
-
-        // Quick-add clean dopamine templates
-        Text(
-          'Ideas rápidas de victorias',
-          style: theme.textTheme.labelLarge?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: _templates.map((tpl) {
-            final alreadyExists = goals.any(
-              (g) => g.title.toLowerCase() == tpl.$1.toLowerCase(),
-            );
-            return ActionChip(
-              avatar: Icon(
-                alreadyExists ? Icons.check_rounded : Icons.add_rounded,
-                size: 16,
-                color: TrivoColors.mindPrimary,
-              ),
-              label: Text(tpl.$1),
-              onPressed: alreadyExists
-                  ? null
-                  : () => controller.addMindGoal(
-                        title: tpl.$1,
-                        category: tpl.$2,
-                      ),
-            );
-          }).toList(),
-        ),
       ],
     );
   }
@@ -357,93 +355,96 @@ class MindScreen extends StatelessWidget {
     MindDailyGoal? existing,
   }) async {
     final titleCtrl = TextEditingController(text: existing?.title ?? '');
-    final catCtrl = TextEditingController(text: existing?.category ?? 'Enfoque');
+    final initialCat = existing?.category ??
+        (controller.settings.mindCategories.isNotEmpty
+            ? controller.settings.mindCategories.first
+            : 'General');
+    var selectedCategory = initialCat;
 
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (ctx) {
-        return Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            4,
-            20,
-            MediaQuery.of(ctx).viewInsets.bottom + 24,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                existing == null
-                    ? 'Nueva victoria diaria'
-                    : 'Editar victoria diaria',
-                style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                4,
+                20,
+                MediaQuery.of(ctx).viewInsets.bottom + 24,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    existing == null
+                        ? 'Nueva meta en Mente'
+                        : 'Editar meta en Mente',
+                    style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: titleCtrl,
+                    autofocus: true,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: const InputDecoration(
+                      labelText: 'Meta diaria',
                     ),
-              ),
-              if (existing == null && controller.activeMindGoals.length >= 5) ...[
-                const SizedBox(height: 6),
-                Text(
-                  'Ya tenés ${controller.activeMindGoals.length} victorias activas. Trivo recomienda mantener entre 3 y 5 para no saturarte.',
-                  style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                        color: TrivoColors.mindPrimary,
+                  ),
+                  const SizedBox(height: 14),
+                  CategorySelectorBar(
+                    categories: controller.settings.mindCategories,
+                    selectedCategory: selectedCategory,
+                    accentColor: TrivoColors.mindPrimary,
+                    onSelected: (cat) =>
+                        setModalState(() => selectedCategory = cat),
+                    onCreateCategory: (newCat) async {
+                      await controller.addMindCategory(newCat);
+                      if (ctx.mounted) {
+                        setModalState(() => selectedCategory = newCat);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 18),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: () async {
+                        if (titleCtrl.text.trim().isEmpty) return;
+                        if (existing == null) {
+                          await controller.addMindGoal(
+                            title: titleCtrl.text,
+                            category: selectedCategory,
+                          );
+                        } else {
+                          await controller.updateMindGoal(
+                            id: existing.id,
+                            title: titleCtrl.text,
+                            category: selectedCategory,
+                          );
+                        }
+                        if (ctx.mounted) Navigator.of(ctx).pop();
+                      },
+                      style: FilledButton.styleFrom(
+                        backgroundColor: TrivoColors.mindPrimary,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
                       ),
-                ),
-              ],
-              const SizedBox(height: 14),
-              TextField(
-                controller: titleCtrl,
-                autofocus: true,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(
-                  labelText: 'Victoria concreta',
-                  hintText: 'Ej.: Ver 1 video de un curso',
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: catCtrl,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(
-                  labelText: 'Categoría',
-                  hintText: 'Enfoque, Aprendizaje, Entorno...',
-                ),
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: () async {
-                    if (titleCtrl.text.trim().isEmpty) return;
-                    if (existing == null) {
-                      await controller.addMindGoal(
-                        title: titleCtrl.text,
-                        category: catCtrl.text,
-                      );
-                    } else {
-                      await controller.updateMindGoal(
-                        id: existing.id,
-                        title: titleCtrl.text,
-                        category: catCtrl.text,
-                      );
-                    }
-                    if (ctx.mounted) Navigator.of(ctx).pop();
-                  },
-                  style: FilledButton.styleFrom(
-                    backgroundColor: TrivoColors.mindPrimary,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
+                      child: Text(
+                        existing == null ? 'Agregar meta' : 'Guardar cambios',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
                   ),
-                  child: Text(
-                    existing == null ? 'Agregar victoria' : 'Guardar cambios',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                ),
+                ],
               ),
-            ],
-          ),
+            );
+          },
         );
       },
     );

@@ -10,18 +10,21 @@ class VercelSyncPayload {
     required this.mindGoals,
     required this.mindLogs,
     required this.spiritItems,
+    required this.spiritLogs,
   });
 
   final List<BodyDailyMetric> bodyMetrics;
   final List<MindDailyGoal> mindGoals;
   final List<MindGoalLog> mindLogs;
   final List<SpiritItem> spiritItems;
+  final List<SpiritGoalLog> spiritLogs;
 
   Map<String, dynamic> toJson() => {
         'body_daily_metrics': bodyMetrics.map((e) => e.toJson()).toList(),
         'mind_daily_goals': mindGoals.map((e) => e.toJson()).toList(),
         'mind_goal_logs': mindLogs.map((e) => e.toJson()).toList(),
         'spirit_items': spiritItems.map((e) => e.toJson()).toList(),
+        'spirit_goal_logs': spiritLogs.map((e) => e.toJson()).toList(),
       };
 
   factory VercelSyncPayload.fromJson(Map<String, dynamic> json) {
@@ -41,6 +44,10 @@ class VercelSyncPayload {
       spiritItems: ((json['spirit_items'] as List<dynamic>?) ?? [])
           .whereType<Map<String, dynamic>>()
           .map(SpiritItem.fromJson)
+          .toList(),
+      spiritLogs: ((json['spirit_goal_logs'] as List<dynamic>?) ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map(SpiritGoalLog.fromJson)
           .toList(),
     );
   }

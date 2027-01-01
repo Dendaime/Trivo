@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import '../models/spirit_item.dart';
 import '../state/trivo_controller.dart';
 import '../theme/trivo_theme.dart';
 import '../widgets/chrome_card.dart';
@@ -48,8 +47,8 @@ class TodayScreen extends StatelessWidget {
     final theme = Theme.of(context);
     final bodyToday = controller.todayBodyMetric;
     final latestWeight = controller.latestBodyWithWeight?.weightKg;
-    final activeGoals = controller.activeMindGoals;
-    final inProgressSpirit = controller.inProgressSpiritItems;
+    final activeMind = controller.activeMindGoals;
+    final activeSpirit = controller.activeSpiritItems;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
@@ -144,7 +143,7 @@ class TodayScreen extends StatelessWidget {
                       score: controller.todayMindScore,
                       color: TrivoColors.mindPrimary,
                       detail:
-                          '${controller.todayMindCompletedCount}/${activeGoals.length} victorias',
+                          '${controller.todayMindCompletedCount}/${activeMind.length} metas',
                       onTap: () => onNavigateTab(2),
                     ),
                     const SizedBox(height: 12),
@@ -152,9 +151,8 @@ class TodayScreen extends StatelessWidget {
                       label: 'Espíritu',
                       score: controller.todaySpiritScore,
                       color: TrivoColors.spiritPrimary,
-                      detail: controller.todaySpiritTouches > 0
-                          ? '${controller.todaySpiritTouches} avance hoy'
-                          : '${inProgressSpirit.length} en curso',
+                      detail:
+                          '${controller.todaySpiritCompletedCount}/${activeSpirit.length} metas',
                       onTap: () => onNavigateTab(3),
                     ),
                   ],
@@ -245,7 +243,7 @@ class TodayScreen extends StatelessWidget {
         ),
         const SizedBox(height: 14),
 
-        // 2. MENTE QUICK VICTORIES CARD
+        // 2. MENTE QUICK GOALS CARD
         ChromeCard(
           accentColor: TrivoColors.mindPrimary,
           child: Column(
@@ -254,7 +252,7 @@ class TodayScreen extends StatelessWidget {
               Row(
                 children: [
                   const PillarBadge(
-                    label: 'Mente · Victorias de hoy',
+                    label: 'Mente · Metas de hoy',
                     color: TrivoColors.mindPrimary,
                     icon: Icons.bolt_rounded,
                   ),
@@ -270,83 +268,45 @@ class TodayScreen extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 8),
-              if (activeGoals.isEmpty)
+              if (activeMind.isEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Text(
-                    'Definí 3 a 5 victorias concretas para hoy en la pestaña Mente.',
+                    'Cargá al menos 3 metas diarias en la pestaña Mente.',
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
                     ),
                   ),
                 )
-              else
-                ...activeGoals.take(5).map((goal) {
+              else ...[
+                ...activeMind.take(5).map((goal) {
                   final done = controller.isGoalCompletedToday(goal.id);
-                  return InkWell(
-                    borderRadius: BorderRadius.circular(12),
+                  return _QuickGoalRow(
+                    title: goal.title,
+                    category: goal.category,
+                    done: done,
+                    accentColor: TrivoColors.mindPrimary,
                     onTap: () => controller.toggleMindGoalToday(goal.id),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 7),
-                      child: Row(
-                        children: [
-                          AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            width: 24,
-                            height: 24,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: done
-                                  ? TrivoColors.mindPrimary
-                                  : Colors.transparent,
-                              border: Border.all(
-                                color: done
-                                    ? TrivoColors.mindPrimary
-                                    : theme.colorScheme.outline,
-                                width: 1.8,
-                              ),
-                            ),
-                            child: done
-                                ? const Icon(
-                                    Icons.check_rounded,
-                                    size: 16,
-                                    color: Colors.white,
-                                  )
-                                : null,
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              goal.title,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.w600,
-                                decoration:
-                                    done ? TextDecoration.lineThrough : null,
-                                color: done
-                                    ? theme.colorScheme.onSurface
-                                        .withValues(alpha: 0.45)
-                                    : null,
-                              ),
-                            ),
-                          ),
-                          Text(
-                            goal.category,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: theme.colorScheme.onSurface
-                                  .withValues(alpha: 0.52),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
                   );
                 }),
+                if (controller.mindMissingMinimum > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      'Mínimo sugerido: 3 metas (faltan ${controller.mindMissingMinimum}).',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: TrivoColors.mindPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+              ],
             ],
           ),
         ),
         const SizedBox(height: 14),
 
-        // 3. ESPÍRITU QUICK SHELF CARD
+        // 3. ESPÍRITU QUICK GOALS CARD (UNIFIED WITH MENTE)
         ChromeCard(
           accentColor: TrivoColors.spiritPrimary,
           child: Column(
@@ -355,7 +315,7 @@ class TodayScreen extends StatelessWidget {
               Row(
                 children: [
                   const PillarBadge(
-                    label: 'Espíritu · En curso',
+                    label: 'Espíritu · Metas de hoy',
                     color: TrivoColors.spiritPrimary,
                     icon: Icons.auto_awesome_rounded,
                   ),
@@ -366,106 +326,120 @@ class TodayScreen extends StatelessWidget {
                       foregroundColor: TrivoColors.spiritPrimary,
                       visualDensity: VisualDensity.compact,
                     ),
-                    child: const Text('Estantes'),
+                    child: const Text('Ver todo'),
                   ),
                 ],
               ),
               const SizedBox(height: 8),
-              if (inProgressSpirit.isEmpty)
+              if (activeSpirit.isEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Text(
-                    'No tenés nada marcado "En curso". Elegí un libro, serie o juego en Espíritu.',
+                    'Cargá al menos 3 metas diarias en la pestaña Espíritu.',
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
                     ),
                   ),
                 )
-              else
-                ...inProgressSpirit.take(3).map((item) {
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: TrivoColors.spiritPrimary
-                                .withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Icon(
-                            _iconForMedia(item.mediaType),
-                            size: 19,
-                            color: TrivoColors.spiritPrimary,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                item.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              Text(
-                                item.progressSummary,
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: theme.colorScheme.onSurface
-                                      .withValues(alpha: 0.62),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        FilledButton.tonal(
-                          onPressed: () =>
-                              controller.quickAdvanceSpiritItem(item.id),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: TrivoColors.spiritPrimary
-                                .withValues(alpha: 0.16),
-                            foregroundColor: TrivoColors.spiritPrimary,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
-                            ),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          child: Text(
-                            item.quickIncrementLabel,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+              else ...[
+                ...activeSpirit.take(5).map((item) {
+                  final done = controller.isSpiritCompletedToday(item.id);
+                  return _QuickGoalRow(
+                    title: item.title,
+                    category: item.category,
+                    done: done,
+                    accentColor: TrivoColors.spiritPrimary,
+                    onTap: () => controller.toggleSpiritItemToday(item.id),
                   );
                 }),
+                if (controller.spiritMissingMinimum > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      'Mínimo sugerido: 3 metas (faltan ${controller.spiritMissingMinimum}).',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: TrivoColors.spiritPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+              ],
             ],
           ),
         ),
       ],
     );
   }
+}
 
-  IconData _iconForMedia(SpiritMediaType type) {
-    switch (type) {
-      case SpiritMediaType.book:
-        return Icons.menu_book_rounded;
-      case SpiritMediaType.screen:
-        return Icons.live_tv_rounded;
-      case SpiritMediaType.game:
-        return Icons.sports_esports_rounded;
-    }
+class _QuickGoalRow extends StatelessWidget {
+  const _QuickGoalRow({
+    required this.title,
+    required this.category,
+    required this.done,
+    required this.accentColor,
+    required this.onTap,
+  });
+
+  final String title;
+  final String category;
+  final bool done;
+  final Color accentColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Row(
+          children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              width: 24,
+              height: 24,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: done ? accentColor : Colors.transparent,
+                border: Border.all(
+                  color: done ? accentColor : theme.colorScheme.outline,
+                  width: 1.8,
+                ),
+              ),
+              child: done
+                  ? const Icon(
+                      Icons.check_rounded,
+                      size: 16,
+                      color: Colors.white,
+                    )
+                  : null,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                title,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  decoration: done ? TextDecoration.lineThrough : null,
+                  color: done
+                      ? theme.colorScheme.onSurface.withValues(alpha: 0.45)
+                      : null,
+                ),
+              ),
+            ),
+            Text(
+              category,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.52),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

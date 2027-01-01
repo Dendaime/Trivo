@@ -4,6 +4,7 @@ import '../state/trivo_controller.dart';
 import '../theme/trivo_theme.dart';
 
 /// Settings bottom sheet for adaptive Light/Dark/System theme, Cuerpo goals,
+/// predefined categories (Mente & Espíritu), local notification reminders,
 /// and Google Sign-In authentication against the Trivo Vercel backend.
 class SettingsSheet extends StatefulWidget {
   const SettingsSheet({super.key, required this.controller});
@@ -19,6 +20,8 @@ class _SettingsSheetState extends State<SettingsSheet> {
   late TextEditingController _stepsCtrl;
   late TextEditingController _burnCtrl;
   late TextEditingController _urlCtrl;
+  late TextEditingController _newCategoryCtrl;
+  int _categoryTab = 0; // 0 = Mente, 1 = Espíritu
   String? _feedback;
   bool _testing = false;
 
@@ -32,6 +35,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
     _urlCtrl = TextEditingController(
       text: s.vercelApiUrl.isNotEmpty ? s.vercelApiUrl : TrivoConfig.apiBaseUrl,
     );
+    _newCategoryCtrl = TextEditingController();
   }
 
   @override
@@ -39,6 +43,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
     _stepsCtrl.dispose();
     _burnCtrl.dispose();
     _urlCtrl.dispose();
+    _newCategoryCtrl.dispose();
     super.dispose();
   }
 
@@ -56,12 +61,100 @@ class _SettingsSheetState extends State<SettingsSheet> {
     );
   }
 
+  Future<void> _addCategory() async {
+    final value = _newCategoryCtrl.text.trim();
+    if (value.isEmpty) return;
+    if (_categoryTab == 0) {
+      await widget.controller.addMindCategory(value);
+    } else {
+      await widget.controller.addSpiritCategory(value);
+    }
+    _newCategoryCtrl.clear();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _toggleReminder({
+    required bool isMind,
+    required bool enabled,
+  }) async {
+    if (enabled) {
+      final granted = await widget.controller.requestNotificationPermissions();
+      if (!granted && mounted && widget.controller.areNotificationsSupported) {
+        setState(() {
+          _feedback =
+              'Activá las notificaciones de Trivo en Ajustes del iPhone.';
+        });
+        return;
+      }
+    }
+    final s = widget.controller.settings;
+    await widget.controller.updateSettings(
+      isMind
+          ? s.copyWith(mindRemindersEnabled: enabled)
+          : s.copyWith(spiritRemindersEnabled: enabled),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _addReminderTime({required bool isMind}) async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: isMind ? 20 : 21, minute: 0),
+    );
+    if (picked == null) return;
+    final formatted =
+        '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
+    final s = widget.controller.settings;
+    final list = List<String>.from(
+      isMind ? s.mindReminderTimes : s.spiritReminderTimes,
+    );
+    if (!list.contains(formatted)) {
+      list.add(formatted);
+      list.sort();
+      await widget.controller.updateSettings(
+        isMind
+            ? s.copyWith(mindReminderTimes: list)
+            : s.copyWith(spiritReminderTimes: list),
+      );
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _removeReminderTime({
+    required bool isMind,
+    required String time,
+  }) async {
+    final s = widget.controller.settings;
+    final list = List<String>.from(
+      isMind ? s.mindReminderTimes : s.spiritReminderTimes,
+    )..remove(time);
+    await widget.controller.updateSettings(
+      isMind
+          ? s.copyWith(
+              mindReminderTimes: list,
+              mindRemindersEnabled:
+                  list.isEmpty ? false : s.mindRemindersEnabled,
+            )
+          : s.copyWith(
+              spiritReminderTimes: list,
+              spiritRemindersEnabled:
+                  list.isEmpty ? false : s.spiritRemindersEnabled,
+            ),
+    );
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = widget.controller.settings;
     final lastSynced = s.lastSyncedAt;
     final isSignedIn = s.isSignedIn;
+    final currentCategories =
+        _categoryTab == 0 ? s.mindCategories : s.spiritCategories;
+    final catAccent = _categoryTab == 0
+        ? TrivoColors.mindPrimary
+        : TrivoColors.spiritPrimary;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -93,7 +186,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
             ),
             const SizedBox(height: 18),
 
-            // Appearance selector
+            // 1. Appearance selector
             Text(
               'Apariencia',
               style: theme.textTheme.titleSmall?.copyWith(
@@ -129,9 +222,9 @@ class _SettingsSheetState extends State<SettingsSheet> {
                 },
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 20),
 
-            // Cuerpo daily goals
+            // 2. Cuerpo daily goals
             Text(
               'Objetivos diarios de Cuerpo',
               style: theme.textTheme.titleSmall?.copyWith(
@@ -162,9 +255,120 @@ class _SettingsSheetState extends State<SettingsSheet> {
                 ),
               ],
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 20),
 
-            // Google Sign-In + Vercel Cloud Sync
+            // 3. Predefined Categories Manager (Mente & Espíritu)
+            Text(
+              'Categorías predefinidas',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<int>(
+                segments: const [
+                  ButtonSegment(value: 0, label: Text('Mente')),
+                  ButtonSegment(value: 1, label: Text('Espíritu')),
+                ],
+                selected: {_categoryTab},
+                showSelectedIcon: false,
+                onSelectionChanged: (v) =>
+                    setState(() => _categoryTab = v.first),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: currentCategories.map((cat) {
+                final canDelete = currentCategories.length > 1;
+                return InputChip(
+                  label: Text(cat),
+                  labelStyle: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: catAccent,
+                  ),
+                  side: BorderSide(color: catAccent.withValues(alpha: 0.4)),
+                  deleteIconColor: catAccent,
+                  onDeleted: canDelete
+                      ? () async {
+                          if (_categoryTab == 0) {
+                            await widget.controller.removeMindCategory(cat);
+                          } else {
+                            await widget.controller.removeSpiritCategory(cat);
+                          }
+                          if (mounted) setState(() {});
+                        }
+                      : null,
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _newCategoryCtrl,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: InputDecoration(
+                      labelText:
+                          'Nueva categoría (${_categoryTab == 0 ? 'Mente' : 'Espíritu'})',
+                    ),
+                    onSubmitted: (_) => _addCategory(),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton.filled(
+                  onPressed: _addCategory,
+                  style: IconButton.styleFrom(
+                    backgroundColor: catAccent,
+                    foregroundColor: Colors.white,
+                  ),
+                  icon: const Icon(Icons.add_rounded),
+                ),
+              ],
+            ),
+            const SizedBox(height: 20),
+
+            // 4. Smart Notification Reminders (Mente & Espíritu)
+            Text(
+              'Recordatorios diarios',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Te avisamos a la hora elegida solo si todavía no registraste nada en ese día.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
+              ),
+            ),
+            const SizedBox(height: 10),
+            _ReminderCard(
+              title: 'Mente',
+              color: TrivoColors.mindPrimary,
+              enabled: s.mindRemindersEnabled,
+              times: s.mindReminderTimes,
+              onToggle: (v) => _toggleReminder(isMind: true, enabled: v),
+              onAddTime: () => _addReminderTime(isMind: true),
+              onRemoveTime: (t) => _removeReminderTime(isMind: true, time: t),
+            ),
+            const SizedBox(height: 10),
+            _ReminderCard(
+              title: 'Espíritu',
+              color: TrivoColors.spiritPrimary,
+              enabled: s.spiritRemindersEnabled,
+              times: s.spiritReminderTimes,
+              onToggle: (v) => _toggleReminder(isMind: false, enabled: v),
+              onAddTime: () => _addReminderTime(isMind: false),
+              onRemoveTime: (t) => _removeReminderTime(isMind: false, time: t),
+            ),
+            const SizedBox(height: 20),
+
+            // 5. Google Sign-In + Vercel Cloud Sync
             Text(
               'Cuenta en la nube (Vercel)',
               style: theme.textTheme.titleSmall?.copyWith(
@@ -201,7 +405,9 @@ class _SettingsSheetState extends State<SettingsSheet> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            s.userName.isNotEmpty ? s.userName : 'Cuenta Google',
+                            s.userName.isNotEmpty
+                                ? s.userName
+                                : 'Cuenta Google',
                             style: theme.textTheme.titleSmall?.copyWith(
                               fontWeight: FontWeight.w700,
                             ),
@@ -322,7 +528,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
             const SizedBox(height: 6),
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
-              childrenPadding: const EdgeInsets.only(bottom: 8),
+              childrenPadding: const EdgeInsets.only(top: 10, bottom: 8),
               title: Text(
                 'Configuración avanzada',
                 style: theme.textTheme.labelMedium?.copyWith(
@@ -378,6 +584,95 @@ class _SettingsSheetState extends State<SettingsSheet> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _ReminderCard extends StatelessWidget {
+  const _ReminderCard({
+    required this.title,
+    required this.color,
+    required this.enabled,
+    required this.times,
+    required this.onToggle,
+    required this.onAddTime,
+    required this.onRemoveTime,
+  });
+
+  final String title;
+  final Color color;
+  final bool enabled;
+  final List<String> times;
+  final ValueChanged<bool> onToggle;
+  final VoidCallback onAddTime;
+  final ValueChanged<String> onRemoveTime;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: color.withValues(alpha: 0.28)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.notifications_active_outlined, size: 18, color: color),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Recordatorio · $title',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              Switch.adaptive(
+                value: enabled,
+                activeTrackColor: color,
+                onChanged: onToggle,
+              ),
+            ],
+          ),
+          if (enabled) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                ...times.map(
+                  (t) => InputChip(
+                    avatar: Icon(Icons.schedule_rounded, size: 15, color: color),
+                    label: Text(
+                      t,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: color,
+                      ),
+                    ),
+                    deleteIconColor: color,
+                    onDeleted: () => onRemoveTime(t),
+                  ),
+                ),
+                ActionChip(
+                  avatar: Icon(Icons.add_alarm_rounded, size: 16, color: color),
+                  label: const Text('Agregar hora'),
+                  labelStyle: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: color,
+                  ),
+                  onPressed: onAddTime,
+                ),
+              ],
+            ),
+          ],
+        ],
       ),
     );
   }

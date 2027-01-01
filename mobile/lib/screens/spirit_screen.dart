@@ -2,30 +2,24 @@ import 'package:material_ui/material_ui.dart';
 import '../models/spirit_item.dart';
 import '../state/trivo_controller.dart';
 import '../theme/trivo_theme.dart';
+import '../widgets/category_selector_bar.dart';
 import '../widgets/chrome_card.dart';
 
-/// Espíritu / Alma (Green/Emerald) screen for intentional leisure without choice paralysis.
-/// Divided into 3 shelves: Books, Series/Movies, Video Games (Backlog / En curso / Completado).
-class SpiritScreen extends StatefulWidget {
+/// Espíritu / Alma (Green/Emerald) screen unified with Mente:
+/// simple daily check-in goals (minimum 3 recommended), category selector bar,
+/// streak tracking, and 7-day weekly fulfillment.
+class SpiritScreen extends StatelessWidget {
   const SpiritScreen({super.key, required this.controller});
 
   final TrivoController controller;
 
   @override
-  State<SpiritScreen> createState() => _SpiritScreenState();
-}
-
-class _SpiritScreenState extends State<SpiritScreen> {
-  SpiritMediaType? _selectedType; // null = Todos
-  SpiritStatus? _selectedStatus = SpiritStatus.inProgress; // default to En curso
-
-  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final items = widget.controller.spiritItemsBy(
-      type: _selectedType,
-      status: _selectedStatus,
-    );
+    final items = controller.activeSpiritItems;
+    final completedToday = controller.todaySpiritCompletedCount;
+    final weekly = controller.spiritLast7Days;
+    final missing = controller.spiritMissingMinimum;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
@@ -33,15 +27,15 @@ class _SpiritScreenState extends State<SpiritScreen> {
         Row(
           children: [
             const PillarBadge(
-              label: 'Espíritu · Ocio intencional',
+              label: 'Espíritu · Metas del día',
               color: TrivoColors.spiritPrimary,
               icon: Icons.auto_awesome_rounded,
             ),
             const Spacer(),
             FilledButton.icon(
-              onPressed: () => _openItemSheet(context),
+              onPressed: () => _openItemDialog(context),
               icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('Sumar'),
+              label: const Text('Nueva'),
               style: FilledButton.styleFrom(
                 backgroundColor: TrivoColors.spiritPrimary,
                 foregroundColor: Colors.white,
@@ -52,55 +46,103 @@ class _SpiritScreenState extends State<SpiritScreen> {
         ),
         const SizedBox(height: 14),
 
-        // Anti-choice-paralysis helper card
+        // Minimum 3 goals banner
+        if (missing > 0) ...[
+          ChromeCard(
+            accentColor: TrivoColors.spiritPrimary,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.info_outline_rounded,
+                  color: TrivoColors.spiritPrimary,
+                  size: 20,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    missing == TrivoController.minDailyGoals
+                        ? 'Agregá al menos 3 ítems en Espíritu para empezar.'
+                        : 'Te ${missing == 1 ? 'falta 1 ítem' : 'faltan $missing ítems'} para completar el mínimo de 3 en Espíritu.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => _openItemDialog(context),
+                  style: TextButton.styleFrom(
+                    foregroundColor: TrivoColors.spiritPrimary,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  child: const Text('Agregar'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+
+        // Daily progress & streak summary
         ChromeCard(
           accentColor: TrivoColors.spiritPrimary,
           child: Row(
             children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  gradient: TrivoColors.spiritGradient,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(
-                  Icons.casino_rounded,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Anti-parálisis de elección',
-                      style: theme.textTheme.titleSmall?.copyWith(
+                      '$completedToday de ${items.length} completadas',
+                      style: theme.textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.w800,
                       ),
                     ),
+                    const SizedBox(height: 4),
                     Text(
-                      '¿No sabés qué elegir hoy? Dejá que Trivo te proponga uno.',
-                      style: theme.textTheme.labelSmall?.copyWith(
+                      items.length <= 5
+                          ? 'Mínimo 3 metas concretas para cuidar tu equilibrio diario.'
+                          : 'Sugerencia: mantené entre 3 y 5 metas activas para evitar saturación.',
+                      style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurface
-                            .withValues(alpha: 0.62),
+                            .withValues(alpha: 0.65),
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              FilledButton.tonal(
-                onPressed: () => _showPickerSuggestion(context),
-                style: FilledButton.styleFrom(
-                  backgroundColor:
-                      TrivoColors.spiritPrimary.withValues(alpha: 0.16),
-                  foregroundColor: TrivoColors.spiritPrimary,
+              const SizedBox(width: 12),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  gradient: TrivoColors.spiritGradient,
+                  borderRadius: BorderRadius.circular(16),
                 ),
-                child: const Text(
-                  'Elegir',
-                  style: TextStyle(fontWeight: FontWeight.w800),
+                child: Column(
+                  children: [
+                    const Icon(
+                      Icons.local_fire_department_rounded,
+                      color: Colors.white,
+                      size: 22,
+                    ),
+                    Text(
+                      '${controller.spiritCurrentStreak}d',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 16,
+                      ),
+                    ),
+                    const Text(
+                      'racha',
+                      style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -108,330 +150,217 @@ class _SpiritScreenState extends State<SpiritScreen> {
         ),
         const SizedBox(height: 14),
 
-        // Shelf filter (Todos / Libros / Series / Juegos)
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              ChoiceChip(
-                label: const Text('Todos'),
-                selected: _selectedType == null,
-                onSelected: (_) => setState(() => _selectedType = null),
-              ),
-              const SizedBox(width: 8),
-              ...SpiritMediaType.values.map((t) {
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    avatar: Icon(_iconForMedia(t), size: 16),
-                    label: Text(t.label),
-                    selected: _selectedType == t,
-                    onSelected: (_) => setState(() => _selectedType = t),
-                  ),
-                );
-              }),
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
-
-        // Status filter (En curso / Backlog / Completado / Todos)
-        SegmentedButton<SpiritStatus?>(
-          segments: const [
-            ButtonSegment(
-              value: SpiritStatus.inProgress,
-              label: Text('En curso'),
-            ),
-            ButtonSegment(
-              value: SpiritStatus.backlog,
-              label: Text('Backlog'),
-            ),
-            ButtonSegment(
-              value: SpiritStatus.completed,
-              label: Text('Hecho'),
-            ),
-            ButtonSegment(
-              value: null,
-              label: Text('Todo'),
-            ),
-          ],
-          selected: {_selectedStatus},
-          onSelectionChanged: (values) {
-            setState(() => _selectedStatus = values.first);
-          },
-          showSelectedIcon: false,
-        ),
-        const SizedBox(height: 14),
-
+        // Daily checklist
         if (items.isEmpty)
           ChromeCard(
             child: Column(
               children: [
                 const Icon(
-                  Icons.shelves,
-                  size: 34,
+                  Icons.check_circle_outline_rounded,
+                  size: 36,
                   color: TrivoColors.spiritPrimary,
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Este estante está vacío',
-                  style: theme.textTheme.titleSmall?.copyWith(
+                  'Sin metas cargadas todavía',
+                  style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Sumá un libro, serie, película o videojuego para tener tu ocio curado.',
+                  'Tocá "Nueva" para definir tus primeras 3 metas diarias de Espíritu.',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.62),
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
                   ),
                 ),
               ],
             ),
           )
         else
-          ...items.map((item) => _buildItemCard(context, item)),
+          ...items.map((item) {
+            final done = controller.isSpiritCompletedToday(item.id);
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: ChromeCard(
+                accentColor: done ? TrivoColors.spiritPrimary : null,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                onTap: () => controller.toggleSpiritItemToday(item.id),
+                child: Row(
+                  children: [
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 220),
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: done ? TrivoColors.spiritGradient : null,
+                        border: done
+                            ? null
+                            : Border.all(
+                                color: theme.colorScheme.outline,
+                                width: 1.8,
+                              ),
+                      ),
+                      child: done
+                          ? const Icon(
+                              Icons.check_rounded,
+                              size: 18,
+                              color: Colors.white,
+                            )
+                          : null,
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.title,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              decoration:
+                                  done ? TextDecoration.lineThrough : null,
+                              color: done
+                                  ? theme.colorScheme.onSurface
+                                      .withValues(alpha: 0.5)
+                                  : null,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            item.category,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: TrivoColors.spiritPrimary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    PopupMenuButton<String>(
+                      icon: Icon(
+                        Icons.more_horiz_rounded,
+                        color:
+                            theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                      ),
+                      onSelected: (value) {
+                        if (value == 'edit') {
+                          _openItemDialog(context, existing: item);
+                        } else if (value == 'delete') {
+                          controller.deleteSpiritItem(item.id);
+                        }
+                      },
+                      itemBuilder: (ctx) => const [
+                        PopupMenuItem(value: 'edit', child: Text('Editar')),
+                        PopupMenuItem(
+                          value: 'delete',
+                          child: Text('Eliminar'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
+        const SizedBox(height: 8),
+
+        // Weekly 7-day fulfillment summary
+        ChromeCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Resumen semanal (7 días)',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                height: 112,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: weekly.map((day) {
+                    const labels = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
+                    final isToday = day.dateKey == controller.todayKey;
+                    return Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            Text(
+                              '${day.completedCount}/${day.totalCount}',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                fontSize: 10,
+                                color: theme.colorScheme.onSurface
+                                    .withValues(alpha: 0.6),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.bottomCenter,
+                                child: FractionallySizedBox(
+                                  heightFactor: day.ratio > 0
+                                      ? day.ratio.clamp(0.12, 1.0)
+                                      : 0.08,
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(8),
+                                      gradient: day.ratio > 0
+                                          ? TrivoColors.spiritGradient
+                                          : null,
+                                      color: day.ratio > 0
+                                          ? null
+                                          : theme.colorScheme.outline
+                                              .withValues(alpha: 0.25),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              labels[day.date.weekday - 1],
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                fontWeight: isToday
+                                    ? FontWeight.w800
+                                    : FontWeight.w500,
+                                color: isToday
+                                    ? TrivoColors.spiritPrimary
+                                    : theme.colorScheme.onSurface
+                                        .withValues(alpha: 0.6),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }
 
-  Widget _buildItemCard(BuildContext context, SpiritItem item) {
-    final theme = Theme.of(context);
-    final ratio = item.progressRatio;
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: ChromeCard(
-        accentColor: item.status == SpiritStatus.inProgress
-            ? TrivoColors.spiritPrimary
-            : null,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: TrivoColors.spiritPrimary.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(
-                    _iconForMedia(item.mediaType),
-                    color: TrivoColors.spiritPrimary,
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        item.title,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        [
-                          item.mediaType.label,
-                          if (item.subtitle.isNotEmpty) item.subtitle,
-                          item.status.label,
-                        ].join(' · '),
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.onSurface
-                              .withValues(alpha: 0.62),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                PopupMenuButton<String>(
-                  onSelected: (action) {
-                    if (action == 'edit') {
-                      _openItemSheet(context, existing: item);
-                    } else if (action == 'backlog') {
-                      widget.controller
-                          .setSpiritStatus(item.id, SpiritStatus.backlog);
-                    } else if (action == 'in_progress') {
-                      widget.controller
-                          .setSpiritStatus(item.id, SpiritStatus.inProgress);
-                    } else if (action == 'completed') {
-                      widget.controller
-                          .setSpiritStatus(item.id, SpiritStatus.completed);
-                    } else if (action == 'delete') {
-                      widget.controller.deleteSpiritItem(item.id);
-                    }
-                  },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'edit', child: Text('Editar')),
-                    PopupMenuItem(
-                      value: 'in_progress',
-                      child: Text('Mover a En curso'),
-                    ),
-                    PopupMenuItem(
-                      value: 'backlog',
-                      child: Text('Mover a Backlog'),
-                    ),
-                    PopupMenuItem(
-                      value: 'completed',
-                      child: Text('Marcar Completado'),
-                    ),
-                    PopupMenuDivider(),
-                    PopupMenuItem(value: 'delete', child: Text('Eliminar')),
-                  ],
-                ),
-              ],
-            ),
-            if (ratio != null) ...[
-              const SizedBox(height: 12),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(999),
-                child: LinearProgressIndicator(
-                  value: ratio,
-                  minHeight: 7,
-                  backgroundColor:
-                      TrivoColors.spiritPrimary.withValues(alpha: 0.14),
-                  valueColor: const AlwaysStoppedAnimation<Color>(
-                    TrivoColors.spiritPrimary,
-                  ),
-                ),
-              ),
-            ],
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Text(
-                  item.progressSummary,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: TrivoColors.spiritPrimary,
-                  ),
-                ),
-                const Spacer(),
-                if (item.status != SpiritStatus.completed)
-                  FilledButton.tonal(
-                    onPressed: () =>
-                        widget.controller.quickAdvanceSpiritItem(item.id),
-                    style: FilledButton.styleFrom(
-                      backgroundColor:
-                          TrivoColors.spiritPrimary.withValues(alpha: 0.16),
-                      foregroundColor: TrivoColors.spiritPrimary,
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    child: Text(
-                      item.quickIncrementLabel,
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-              ],
-            ),
-            if (item.notes.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(
-                item.notes,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _showPickerSuggestion(BuildContext context) {
-    final pick = widget.controller.pickIntentionalLeisure(
-      preferredType: _selectedType,
-    );
-    showDialog<void>(
-      context: context,
-      builder: (ctx) {
-        if (pick == null) {
-          return AlertDialog(
-            title: const Text('Sin opciones disponibles'),
-            content: const Text(
-              'Agregá al menos un ítem en Backlog o En curso para que Trivo pueda elegir por vos.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Entendido'),
-              ),
-            ],
-          );
-        }
-        return AlertDialog(
-          title: const Text('Tu plan de ocio ahora'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              PillarBadge(
-                label: pick.mediaType.label,
-                color: TrivoColors.spiritPrimary,
-                icon: _iconForMedia(pick.mediaType),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                pick.title,
-                style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                    ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '${pick.progressSummary}${pick.subtitle.isNotEmpty ? ' · ${pick.subtitle}' : ''}',
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cerrar'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                await widget.controller
-                    .setSpiritStatus(pick.id, SpiritStatus.inProgress);
-                if (ctx.mounted) Navigator.of(ctx).pop();
-              },
-              style: FilledButton.styleFrom(
-                backgroundColor: TrivoColors.spiritPrimary,
-                foregroundColor: Colors.white,
-              ),
-              child: const Text('Retomar ahora'),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Future<void> _openItemSheet(
+  Future<void> _openItemDialog(
     BuildContext context, {
     SpiritItem? existing,
   }) async {
-    var mediaType = existing?.mediaType ?? (_selectedType ?? SpiritMediaType.book);
-    var status = existing?.status ?? SpiritStatus.inProgress;
     final titleCtrl = TextEditingController(text: existing?.title ?? '');
-    final subtitleCtrl = TextEditingController(text: existing?.subtitle ?? '');
-    final currentCtrl = TextEditingController(
-      text: existing != null ? '${existing.currentProgress}' : '0',
-    );
-    final totalCtrl = TextEditingController(
-      text: existing?.totalProgress?.toString() ?? '',
-    );
-    final seasonCtrl = TextEditingController(
-      text: existing?.season?.toString() ?? '',
-    );
-    final notesCtrl = TextEditingController(text: existing?.notes ?? '');
+    final initialCat = existing?.category ??
+        (controller.settings.spiritCategories.isNotEmpty
+            ? controller.settings.spiritCategories.first
+            : 'General');
+    var selectedCategory = initialCat;
 
     await showModalBottomSheet<void>(
       context: context,
@@ -440,22 +369,6 @@ class _SpiritScreenState extends State<SpiritScreen> {
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setModalState) {
-            final currentLabel = switch (mediaType) {
-              SpiritMediaType.book => 'Página actual',
-              SpiritMediaType.screen => 'Episodio actual',
-              SpiritMediaType.game => 'Horas jugadas',
-            };
-            final totalLabel = switch (mediaType) {
-              SpiritMediaType.book => 'Total páginas',
-              SpiritMediaType.screen => 'Total episodios',
-              SpiritMediaType.game => 'Horas estimadas',
-            };
-            final subtitleLabel = switch (mediaType) {
-              SpiritMediaType.book => 'Autor (opcional)',
-              SpiritMediaType.screen => 'Plataforma (Netflix, Apple TV+...)',
-              SpiritMediaType.game => 'Plataforma (PC, PS5, Switch...)',
-            };
-
             return Padding(
               padding: EdgeInsets.fromLTRB(
                 20,
@@ -463,172 +376,78 @@ class _SpiritScreenState extends State<SpiritScreen> {
                 20,
                 MediaQuery.of(ctx).viewInsets.bottom + 24,
               ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      existing == null
-                          ? 'Nuevo ítem en Espíritu'
-                          : 'Editar ítem',
-                      style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.w800,
-                          ),
-                    ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      children: SpiritMediaType.values.map((t) {
-                        return ChoiceChip(
-                          avatar: Icon(_iconForMedia(t), size: 16),
-                          label: Text(t.label),
-                          selected: mediaType == t,
-                          onSelected: (_) =>
-                              setModalState(() => mediaType = t),
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 10),
-                    SegmentedButton<SpiritStatus>(
-                      segments: SpiritStatus.values
-                          .map(
-                            (s) => ButtonSegment(
-                              value: s,
-                              label: Text(s.label),
-                            ),
-                          )
-                          .toList(),
-                      selected: {status},
-                      showSelectedIcon: false,
-                      onSelectionChanged: (v) =>
-                          setModalState(() => status = v.first),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: titleCtrl,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: const InputDecoration(labelText: 'Título'),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: subtitleCtrl,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: InputDecoration(labelText: subtitleLabel),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        if (mediaType == SpiritMediaType.screen) ...[
-                          SizedBox(
-                            width: 82,
-                            child: TextField(
-                              controller: seasonCtrl,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(
-                                labelText: 'Temp.',
-                                hintText: '1',
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                        ],
-                        Expanded(
-                          child: TextField(
-                            controller: currentCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: InputDecoration(labelText: currentLabel),
-                          ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    existing == null
+                        ? 'Nueva meta en Espíritu'
+                        : 'Editar meta en Espíritu',
+                    style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: totalCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: InputDecoration(labelText: totalLabel),
-                          ),
-                        ),
-                      ],
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: titleCtrl,
+                    autofocus: true,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: const InputDecoration(
+                      labelText: 'Meta diaria',
                     ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: notesCtrl,
-                      maxLines: 2,
-                      decoration: const InputDecoration(
-                        labelText: 'Notas (opcional)',
+                  ),
+                  const SizedBox(height: 14),
+                  CategorySelectorBar(
+                    categories: controller.settings.spiritCategories,
+                    selectedCategory: selectedCategory,
+                    accentColor: TrivoColors.spiritPrimary,
+                    onSelected: (cat) =>
+                        setModalState(() => selectedCategory = cat),
+                    onCreateCategory: (newCat) async {
+                      await controller.addSpiritCategory(newCat);
+                      if (ctx.mounted) {
+                        setModalState(() => selectedCategory = newCat);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 18),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: () async {
+                        if (titleCtrl.text.trim().isEmpty) return;
+                        if (existing == null) {
+                          await controller.addSpiritItem(
+                            title: titleCtrl.text,
+                            category: selectedCategory,
+                          );
+                        } else {
+                          await controller.updateSpiritItem(
+                            id: existing.id,
+                            title: titleCtrl.text,
+                            category: selectedCategory,
+                          );
+                        }
+                        if (ctx.mounted) Navigator.of(ctx).pop();
+                      },
+                      style: FilledButton.styleFrom(
+                        backgroundColor: TrivoColors.spiritPrimary,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                      child: Text(
+                        existing == null ? 'Agregar meta' : 'Guardar cambios',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                     ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton(
-                        onPressed: () async {
-                          if (titleCtrl.text.trim().isEmpty) return;
-                          final cur =
-                              int.tryParse(currentCtrl.text.trim()) ?? 0;
-                          final tot = int.tryParse(totalCtrl.text.trim());
-                          final sea = mediaType == SpiritMediaType.screen
-                              ? int.tryParse(seasonCtrl.text.trim())
-                              : null;
-
-                          if (existing == null) {
-                            await widget.controller.addSpiritItem(
-                              title: titleCtrl.text,
-                              mediaType: mediaType,
-                              status: status,
-                              subtitle: subtitleCtrl.text,
-                              currentProgress: cur,
-                              totalProgress: tot,
-                              season: sea,
-                              notes: notesCtrl.text,
-                            );
-                          } else {
-                            await widget.controller.updateSpiritItem(
-                              existing.copyWith(
-                                title: titleCtrl.text.trim(),
-                                mediaType: mediaType,
-                                status: status,
-                                subtitle: subtitleCtrl.text.trim(),
-                                currentProgress: cur,
-                                totalProgress: tot,
-                                clearTotalProgress: tot == null,
-                                season: sea,
-                                clearSeason: sea == null,
-                                notes: notesCtrl.text.trim(),
-                              ),
-                            );
-                          }
-                          if (ctx.mounted) Navigator.of(ctx).pop();
-                        },
-                        style: FilledButton.styleFrom(
-                          backgroundColor: TrivoColors.spiritPrimary,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                        ),
-                        child: Text(
-                          existing == null ? 'Guardar en estante' : 'Actualizar',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             );
           },
         );
       },
     );
-  }
-
-  IconData _iconForMedia(SpiritMediaType type) {
-    switch (type) {
-      case SpiritMediaType.book:
-        return Icons.menu_book_rounded;
-      case SpiritMediaType.screen:
-        return Icons.live_tv_rounded;
-      case SpiritMediaType.game:
-        return Icons.sports_esports_rounded;
-    }
   }
 }

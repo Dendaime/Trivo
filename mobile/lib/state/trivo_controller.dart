@@ -9,6 +9,7 @@ import '../models/trivo_settings.dart';
 import '../services/google_auth_service.dart';
 import '../services/health_service.dart';
 import '../services/local_storage_service.dart';
+import '../services/notification_service.dart';
 import '../services/vercel_sync_service.dart';
 
 class DailyCompletionPoint {
@@ -24,27 +25,33 @@ class DailyCompletionPoint {
   final int completedCount;
   final int totalCount;
 
-  double get ratio => totalCount <= 0 ? 0.0 : (completedCount / totalCount).clamp(0.0, 1.0);
+  double get ratio =>
+      totalCount <= 0 ? 0.0 : (completedCount / totalCount).clamp(0.0, 1.0);
 }
 
 /// Central offline-first state controller for Trivo across Cuerpo, Mente, and Espíritu.
+/// Always starts completely clean (zero pre-loaded example items).
 class TrivoController extends ChangeNotifier {
   TrivoController({
     LocalStorageService? storage,
     HealthKitService? healthService,
     VercelSyncService? vercelSyncService,
+    NotificationService? notificationService,
     DateTime Function()? clock,
   })  : _storage = storage ?? LocalStorageService(),
         _healthService = healthService ?? HealthKitService(),
         _vercelSyncService = vercelSyncService ?? VercelSyncService(),
+        _notifications = notificationService ?? NotificationService(),
         _clock = clock ?? DateTime.now;
+
+  static const int minDailyGoals = 3;
 
   final LocalStorageService _storage;
   final HealthKitService _healthService;
   final VercelSyncService _vercelSyncService;
+  final NotificationService _notifications;
   final DateTime Function() _clock;
   final Uuid _uuid = const Uuid();
-  final Random _random = Random();
 
   bool _isLoading = true;
   bool _isSyncingHealth = false;
@@ -55,27 +62,39 @@ class TrivoController extends ChangeNotifier {
   List<MindDailyGoal> _mindGoals = [];
   List<MindGoalLog> _mindLogs = [];
   List<SpiritItem> _spiritItems = [];
+  List<SpiritGoalLog> _spiritLogs = [];
   TrivoSettings _settings = const TrivoSettings();
 
   bool get isLoading => _isLoading;
   bool get isSyncingHealth => _isSyncingHealth;
   bool get isSyncingCloud => _isSyncingCloud;
   bool get isHealthKitSupported => _healthService.isSupportedOnCurrentPlatform;
+  bool get areNotificationsSupported => _notifications.isSupported;
   String? get statusMessage => _statusMessage;
 
   TrivoSettings get settings => _settings;
   List<BodyDailyMetric> get bodyMetrics => List.unmodifiable(_bodyMetrics);
+
   List<MindDailyGoal> get activeMindGoals =>
       _mindGoals.where((g) => g.isActive).toList()
         ..sort((a, b) => a.position.compareTo(b.position));
   List<MindDailyGoal> get allMindGoals => List.unmodifiable(_mindGoals);
   List<MindGoalLog> get mindLogs => List.unmodifiable(_mindLogs);
+
+  List<SpiritItem> get activeSpiritItems =>
+      _spiritItems.where((i) => i.isActive).toList()
+        ..sort((a, b) => a.position.compareTo(b.position));
   List<SpiritItem> get spiritItems => List.unmodifiable(_spiritItems);
+  List<SpiritGoalLog> get spiritLogs => List.unmodifiable(_spiritLogs);
+
+  int get mindMissingMinimum => max(0, minDailyGoals - activeMindGoals.length);
+  int get spiritMissingMinimum =>
+      max(0, minDailyGoals - activeSpiritItems.length);
 
   DateTime get today => _clock();
   String get todayKey => HealthKitService.formatDateKey(today);
 
-  /// Initializes state from local storage, seeding starter content on first run.
+  /// Initializes state from local storage cleanly (no seeded example data).
   Future<void> initialize() async {
     _isLoading = true;
     notifyListeners();
@@ -86,88 +105,13 @@ class TrivoController extends ChangeNotifier {
     _mindGoals = List.of(snapshot.mindGoals);
     _mindLogs = List.of(snapshot.mindLogs);
     _spiritItems = List.of(snapshot.spiritItems);
+    _spiritLogs = List.of(snapshot.spiritLogs);
     _settings = snapshot.settings;
-
-    if (!snapshot.isInitialized) {
-      await _seedStarterExperience();
-      await _storage.markInitialized();
-    }
 
     _isLoading = false;
     notifyListeners();
-  }
 
-  Future<void> _seedStarterExperience() async {
-    final now = _clock();
-    _mindGoals = [
-      MindDailyGoal(
-        id: _uuid.v4(),
-        title: 'Ordenar la habitación',
-        category: 'Entorno',
-        position: 0,
-        createdAt: now,
-        updatedAt: now,
-      ),
-      MindDailyGoal(
-        id: _uuid.v4(),
-        title: 'Ver 1 video de un curso',
-        category: 'Aprendizaje',
-        position: 1,
-        createdAt: now,
-        updatedAt: now,
-      ),
-      MindDailyGoal(
-        id: _uuid.v4(),
-        title: 'Avanzar 30 min en una habilidad',
-        category: 'Enfoque',
-        position: 2,
-        createdAt: now,
-        updatedAt: now,
-      ),
-    ];
-
-    _spiritItems = [
-      SpiritItem(
-        id: _uuid.v4(),
-        title: 'Hábitos Atómicos',
-        mediaType: SpiritMediaType.book,
-        status: SpiritStatus.inProgress,
-        subtitle: 'James Clear',
-        currentProgress: 84,
-        totalProgress: 320,
-        notes: '15 páginas antes de dormir.',
-        createdAt: now,
-        updatedAt: now,
-      ),
-      SpiritItem(
-        id: _uuid.v4(),
-        title: 'Severance',
-        mediaType: SpiritMediaType.screen,
-        status: SpiritStatus.inProgress,
-        subtitle: 'Apple TV+',
-        season: 2,
-        currentProgress: 4,
-        totalProgress: 10,
-        createdAt: now,
-        updatedAt: now,
-      ),
-      SpiritItem(
-        id: _uuid.v4(),
-        title: 'Hades II',
-        mediaType: SpiritMediaType.game,
-        status: SpiritStatus.backlog,
-        subtitle: 'PC / Steam',
-        currentProgress: 0,
-        totalProgress: 40,
-        createdAt: now,
-        updatedAt: now,
-      ),
-    ];
-
-    await Future.wait([
-      _storage.saveMindGoals(_mindGoals),
-      _storage.saveSpiritItems(_spiritItems),
-    ]);
+    await _syncReminders();
   }
 
   // ---------------------------------------------------------------------------
@@ -193,12 +137,7 @@ class TrivoController extends ChangeNotifier {
         burnGoal: _settings.dailyBurnGoal,
       );
 
-  int get todayMindCompletedCount {
-    final activeIds = activeMindGoals.map((g) => g.id).toSet();
-    return _mindLogs
-        .where((l) => l.dateKey == todayKey && l.completed && activeIds.contains(l.goalId))
-        .length;
-  }
+  int get todayMindCompletedCount => _mindCompletedCountForDate(todayKey);
 
   double get todayMindScore {
     final total = activeMindGoals.length;
@@ -206,26 +145,64 @@ class TrivoController extends ChangeNotifier {
     return (todayMindCompletedCount / total).clamp(0.0, 1.0);
   }
 
-  List<SpiritItem> get inProgressSpiritItems =>
-      _spiritItems.where((i) => i.status == SpiritStatus.inProgress).toList()
-        ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+  int get todaySpiritCompletedCount => _spiritCompletedCountForDate(todayKey);
 
-  int get todaySpiritTouches =>
-      _spiritItems.where((i) => i.lastActivityDateKey == todayKey).length;
-
-  /// Espíritu daily score: rewards intentional leisure logged today (1+ touch = 100%)
-  /// or having curated active items ready (30% base when intentionally curating).
   double get todaySpiritScore {
-    if (todaySpiritTouches > 0) return 1.0;
-    if (inProgressSpiritItems.isNotEmpty) return 0.3;
-    return 0.0;
+    final total = activeSpiritItems.length;
+    if (total == 0) return 0.0;
+    return (todaySpiritCompletedCount / total).clamp(0.0, 1.0);
   }
 
   double get todayOverallBalance =>
-      ((todayBodyScore + todayMindScore + todaySpiritScore) / 3.0).clamp(0.0, 1.0);
+      ((todayBodyScore + todayMindScore + todaySpiritScore) / 3.0)
+          .clamp(0.0, 1.0);
 
   // ---------------------------------------------------------------------------
-  // MENTE (MIND) - 3 TO 5 DAILY VICTORIES, STREAK & WEEKLY SUMMARY
+  // CATEGORIES MANAGEMENT (PREDEFINED IN AJUSTES + INLINE CREATION)
+  // ---------------------------------------------------------------------------
+
+  Future<void> addMindCategory(String name) async {
+    final cleaned = name.trim();
+    if (cleaned.isEmpty) return;
+    final exists = _settings.mindCategories
+        .any((c) => c.toLowerCase() == cleaned.toLowerCase());
+    if (exists) return;
+    await updateSettings(
+      _settings.copyWith(
+        mindCategories: [..._settings.mindCategories, cleaned],
+      ),
+    );
+  }
+
+  Future<void> removeMindCategory(String name) async {
+    if (_settings.mindCategories.length <= 1) return;
+    final next = _settings.mindCategories.where((c) => c != name).toList();
+    if (next.isEmpty) return;
+    await updateSettings(_settings.copyWith(mindCategories: next));
+  }
+
+  Future<void> addSpiritCategory(String name) async {
+    final cleaned = name.trim();
+    if (cleaned.isEmpty) return;
+    final exists = _settings.spiritCategories
+        .any((c) => c.toLowerCase() == cleaned.toLowerCase());
+    if (exists) return;
+    await updateSettings(
+      _settings.copyWith(
+        spiritCategories: [..._settings.spiritCategories, cleaned],
+      ),
+    );
+  }
+
+  Future<void> removeSpiritCategory(String name) async {
+    if (_settings.spiritCategories.length <= 1) return;
+    final next = _settings.spiritCategories.where((c) => c != name).toList();
+    if (next.isEmpty) return;
+    await updateSettings(_settings.copyWith(spiritCategories: next));
+  }
+
+  // ---------------------------------------------------------------------------
+  // MENTE (MIND) - DAILY GOALS, STREAK & WEEKLY SUMMARY
   // ---------------------------------------------------------------------------
 
   bool isGoalCompletedOn(String goalId, String dateKey) {
@@ -234,7 +211,8 @@ class TrivoController extends ChangeNotifier {
     );
   }
 
-  bool isGoalCompletedToday(String goalId) => isGoalCompletedOn(goalId, todayKey);
+  bool isGoalCompletedToday(String goalId) =>
+      isGoalCompletedOn(goalId, todayKey);
 
   Future<void> toggleMindGoalToday(String goalId) async {
     final now = _clock();
@@ -260,14 +238,21 @@ class TrivoController extends ChangeNotifier {
     }
     notifyListeners();
     await _storage.saveMindLogs(_mindLogs);
+    await _syncReminders();
   }
 
   Future<void> addMindGoal({
     required String title,
-    String category = 'Enfoque',
+    String? category,
   }) async {
     final trimmed = title.trim();
     if (trimmed.isEmpty) return;
+    final fallbackCat = _settings.mindCategories.isNotEmpty
+        ? _settings.mindCategories.first
+        : 'General';
+    final finalCat = (category ?? '').trim().isEmpty
+        ? fallbackCat
+        : category!.trim();
     final now = _clock();
     final nextPos = activeMindGoals.isEmpty
         ? 0
@@ -276,7 +261,7 @@ class TrivoController extends ChangeNotifier {
       MindDailyGoal(
         id: _uuid.v4(),
         title: trimmed,
-        category: category.trim().isEmpty ? 'Enfoque' : category.trim(),
+        category: finalCat,
         position: nextPos,
         createdAt: now,
         updatedAt: now,
@@ -293,9 +278,12 @@ class TrivoController extends ChangeNotifier {
   }) async {
     final idx = _mindGoals.indexWhere((g) => g.id == id);
     if (idx < 0) return;
+    final fallbackCat = _settings.mindCategories.isNotEmpty
+        ? _settings.mindCategories.first
+        : 'General';
     _mindGoals[idx] = _mindGoals[idx].copyWith(
       title: title.trim(),
-      category: category.trim().isEmpty ? 'Enfoque' : category.trim(),
+      category: category.trim().isEmpty ? fallbackCat : category.trim(),
       updatedAt: _clock(),
     );
     notifyListeners();
@@ -310,95 +298,89 @@ class TrivoController extends ChangeNotifier {
       _storage.saveMindGoals(_mindGoals),
       _storage.saveMindLogs(_mindLogs),
     ]);
+    await _syncReminders();
   }
 
-  /// Current consecutive days where the user completed at least 1 victory
-  /// (or >= 50% of active victories when multiple exist).
-  int get mindCurrentStreak {
-    final total = activeMindGoals.length;
-    if (total == 0) return 0;
-    int streak = 0;
-    final start = DateTime(today.year, today.month, today.day);
-    for (var offset = 0; offset < 365; offset++) {
-      final date = start.subtract(Duration(days: offset));
-      final key = HealthKitService.formatDateKey(date);
-      final done = _completedCountForDate(key);
-      final qualified = done >= (total == 1 ? 1 : (total / 2).ceil());
-      if (qualified) {
-        streak++;
-      } else if (offset == 0) {
-        // Today hasn't been closed yet; keep checking from yesterday.
-        continue;
-      } else {
-        break;
-      }
-    }
-    return streak;
-  }
-
-  List<DailyCompletionPoint> get mindLast7Days {
-    final total = activeMindGoals.length;
-    final base = DateTime(today.year, today.month, today.day);
-    return List.generate(7, (i) {
-      final date = base.subtract(Duration(days: 6 - i));
-      final key = HealthKitService.formatDateKey(date);
-      return DailyCompletionPoint(
-        dateKey: key,
-        date: date,
-        completedCount: _completedCountForDate(key),
-        totalCount: total,
+  int get mindCurrentStreak => _computeStreak(
+        totalActive: activeMindGoals.length,
+        countForDate: _mindCompletedCountForDate,
       );
-    });
-  }
 
-  int _completedCountForDate(String dateKey) {
+  List<DailyCompletionPoint> get mindLast7Days => _buildLast7Days(
+        totalActive: activeMindGoals.length,
+        countForDate: _mindCompletedCountForDate,
+      );
+
+  int _mindCompletedCountForDate(String dateKey) {
     final activeIds = activeMindGoals.map((g) => g.id).toSet();
     return _mindLogs
-        .where((l) => l.dateKey == dateKey && l.completed && activeIds.contains(l.goalId))
+        .where((l) =>
+            l.dateKey == dateKey && l.completed && activeIds.contains(l.goalId))
         .length;
   }
 
   // ---------------------------------------------------------------------------
-  // ESPÍRITU (SPIRIT) - 3 INTENTIONAL LEISURE SHELVES
+  // ESPÍRITU (SPIRIT) - DAILY GOALS, STREAK & WEEKLY SUMMARY (UNIFIED WITH MENTE)
   // ---------------------------------------------------------------------------
 
-  List<SpiritItem> spiritItemsBy({
-    SpiritMediaType? type,
-    SpiritStatus? status,
-  }) {
-    return _spiritItems.where((item) {
-      if (type != null && item.mediaType != type) return false;
-      if (status != null && item.status != status) return false;
-      return true;
-    }).toList()
-      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+  bool isSpiritCompletedOn(String itemId, String dateKey) {
+    return _spiritLogs.any(
+      (l) => l.goalId == itemId && l.dateKey == dateKey && l.completed,
+    );
+  }
+
+  bool isSpiritCompletedToday(String itemId) =>
+      isSpiritCompletedOn(itemId, todayKey);
+
+  Future<void> toggleSpiritItemToday(String itemId) async {
+    final now = _clock();
+    final idx = _spiritLogs.indexWhere(
+      (l) => l.goalId == itemId && l.dateKey == todayKey,
+    );
+    if (idx >= 0) {
+      final existing = _spiritLogs[idx];
+      _spiritLogs[idx] = existing.copyWith(
+        completed: !existing.completed,
+        updatedAt: now,
+      );
+    } else {
+      _spiritLogs.add(
+        SpiritGoalLog(
+          id: _uuid.v4(),
+          goalId: itemId,
+          dateKey: todayKey,
+          completed: true,
+          updatedAt: now,
+        ),
+      );
+    }
+    notifyListeners();
+    await _storage.saveSpiritLogs(_spiritLogs);
+    await _syncReminders();
   }
 
   Future<void> addSpiritItem({
     required String title,
-    required SpiritMediaType mediaType,
-    SpiritStatus status = SpiritStatus.backlog,
-    String subtitle = '',
-    int currentProgress = 0,
-    int? totalProgress,
-    int? season,
-    String notes = '',
+    String? category,
   }) async {
     final trimmed = title.trim();
     if (trimmed.isEmpty) return;
+    final fallbackCat = _settings.spiritCategories.isNotEmpty
+        ? _settings.spiritCategories.first
+        : 'General';
+    final finalCat = (category ?? '').trim().isEmpty
+        ? fallbackCat
+        : category!.trim();
     final now = _clock();
+    final nextPos = activeSpiritItems.isEmpty
+        ? 0
+        : activeSpiritItems.map((g) => g.position).reduce(max) + 1;
     _spiritItems.add(
       SpiritItem(
         id: _uuid.v4(),
         title: trimmed,
-        mediaType: mediaType,
-        status: status,
-        subtitle: subtitle.trim(),
-        currentProgress: currentProgress,
-        totalProgress: totalProgress,
-        season: season,
-        notes: notes.trim(),
-        lastActivityDateKey: status == SpiritStatus.inProgress ? todayKey : null,
+        category: finalCat,
+        position: nextPos,
         createdAt: now,
         updatedAt: now,
       ),
@@ -407,50 +389,19 @@ class TrivoController extends ChangeNotifier {
     await _storage.saveSpiritItems(_spiritItems);
   }
 
-  Future<void> updateSpiritItem(SpiritItem updated) async {
-    final idx = _spiritItems.indexWhere((i) => i.id == updated.id);
-    if (idx < 0) return;
-    _spiritItems[idx] = updated.copyWith(updatedAt: _clock());
-    notifyListeners();
-    await _storage.saveSpiritItems(_spiritItems);
-  }
-
-  Future<void> quickAdvanceSpiritItem(String id) async {
+  Future<void> updateSpiritItem({
+    required String id,
+    required String title,
+    required String category,
+  }) async {
     final idx = _spiritItems.indexWhere((i) => i.id == id);
     if (idx < 0) return;
-    final item = _spiritItems[idx];
-    final nextRaw = item.currentProgress + item.quickIncrementStep;
-    final total = item.totalProgress;
-    final clamped = (total != null && total > 0 && nextRaw >= total)
-        ? total
-        : nextRaw;
-    final nextStatus = (total != null && total > 0 && clamped >= total)
-        ? SpiritStatus.completed
-        : SpiritStatus.inProgress;
-
-    _spiritItems[idx] = item.copyWith(
-      currentProgress: clamped,
-      status: nextStatus,
-      lastActivityDateKey: todayKey,
-      updatedAt: _clock(),
-    );
-    notifyListeners();
-    await _storage.saveSpiritItems(_spiritItems);
-  }
-
-  Future<void> setSpiritStatus(String id, SpiritStatus status) async {
-    final idx = _spiritItems.indexWhere((i) => i.id == id);
-    if (idx < 0) return;
-    final item = _spiritItems[idx];
-    _spiritItems[idx] = item.copyWith(
-      status: status,
-      currentProgress: (status == SpiritStatus.completed &&
-              item.totalProgress != null &&
-              item.totalProgress! > 0)
-          ? item.totalProgress
-          : item.currentProgress,
-      lastActivityDateKey:
-          status == SpiritStatus.backlog ? item.lastActivityDateKey : todayKey,
+    final fallbackCat = _settings.spiritCategories.isNotEmpty
+        ? _settings.spiritCategories.first
+        : 'General';
+    _spiritItems[idx] = _spiritItems[idx].copyWith(
+      title: title.trim(),
+      category: category.trim().isEmpty ? fallbackCat : category.trim(),
       updatedAt: _clock(),
     );
     notifyListeners();
@@ -459,27 +410,71 @@ class TrivoController extends ChangeNotifier {
 
   Future<void> deleteSpiritItem(String id) async {
     _spiritItems.removeWhere((i) => i.id == id);
+    _spiritLogs.removeWhere((l) => l.goalId == id);
     notifyListeners();
-    await _storage.saveSpiritItems(_spiritItems);
+    await Future.wait([
+      _storage.saveSpiritItems(_spiritItems),
+      _storage.saveSpiritLogs(_spiritLogs),
+    ]);
+    await _syncReminders();
   }
 
-  /// Anti-choice-paralysis helper: picks one concrete item from active or backlog shelves.
-  SpiritItem? pickIntentionalLeisure({SpiritMediaType? preferredType}) {
-    final inProgress = spiritItemsBy(
-      type: preferredType,
-      status: SpiritStatus.inProgress,
-    );
-    if (inProgress.isNotEmpty) {
-      return inProgress[_random.nextInt(inProgress.length)];
+  int get spiritCurrentStreak => _computeStreak(
+        totalActive: activeSpiritItems.length,
+        countForDate: _spiritCompletedCountForDate,
+      );
+
+  List<DailyCompletionPoint> get spiritLast7Days => _buildLast7Days(
+        totalActive: activeSpiritItems.length,
+        countForDate: _spiritCompletedCountForDate,
+      );
+
+  int _spiritCompletedCountForDate(String dateKey) {
+    final activeIds = activeSpiritItems.map((g) => g.id).toSet();
+    return _spiritLogs
+        .where((l) =>
+            l.dateKey == dateKey && l.completed && activeIds.contains(l.goalId))
+        .length;
+  }
+
+  int _computeStreak({
+    required int totalActive,
+    required int Function(String dateKey) countForDate,
+  }) {
+    if (totalActive == 0) return 0;
+    int streak = 0;
+    final start = DateTime(today.year, today.month, today.day);
+    for (var offset = 0; offset < 365; offset++) {
+      final date = start.subtract(Duration(days: offset));
+      final key = HealthKitService.formatDateKey(date);
+      final done = countForDate(key);
+      final qualified = done >= (totalActive == 1 ? 1 : (totalActive / 2).ceil());
+      if (qualified) {
+        streak++;
+      } else if (offset == 0) {
+        continue;
+      } else {
+        break;
+      }
     }
-    final backlog = spiritItemsBy(
-      type: preferredType,
-      status: SpiritStatus.backlog,
-    );
-    if (backlog.isNotEmpty) {
-      return backlog[_random.nextInt(backlog.length)];
-    }
-    return null;
+    return streak;
+  }
+
+  List<DailyCompletionPoint> _buildLast7Days({
+    required int totalActive,
+    required int Function(String dateKey) countForDate,
+  }) {
+    final base = DateTime(today.year, today.month, today.day);
+    return List.generate(7, (i) {
+      final date = base.subtract(Duration(days: 6 - i));
+      final key = HealthKitService.formatDateKey(date);
+      return DailyCompletionPoint(
+        dateKey: key,
+        date: date,
+        completedCount: countForDate(key),
+        totalCount: totalActive,
+      );
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -552,56 +547,6 @@ class TrivoController extends ChangeNotifier {
     return result;
   }
 
-  /// Generates realistic 7-day sample metrics (simulating Xiaomi Home + Fitia via Apple Health)
-  /// so users can preview charts on Simulator/Web before running on a physical iPhone.
-  Future<void> loadSampleBodyMetrics() async {
-    final base = DateTime(today.year, today.month, today.day);
-    final weights = [76.8, 76.6, 76.5, 76.3, 76.4, 76.1, 75.9];
-    final stepsList = [6420, 8910, 7350, 10240, 8120, 9450, 7840];
-    final burned = [380, 520, 410, 610, 470, 560, 430];
-    final consumed = [2150, 2050, 2240, 2100, 1980, 2080, 1780];
-    final proteins = [158.0, 162.0, 149.0, 170.0, 155.0, 164.0, 132.0];
-    final carbs = [215.0, 198.0, 232.0, 205.0, 190.0, 202.0, 176.0];
-    final fats = [68.0, 64.0, 74.0, 66.0, 62.0, 65.0, 54.0];
-    final workouts = [0, 45, 0, 60, 35, 50, 40];
-
-    for (var i = 0; i < 7; i++) {
-      final d = base.subtract(Duration(days: 6 - i));
-      final key = HealthKitService.formatDateKey(d);
-      _upsertBodyMetricInMemory(
-        BodyDailyMetric(
-          dateKey: key,
-          weightKg: weights[i],
-          bodyFatPct: 17.8 - (i * 0.1),
-          bmi: double.parse((weights[i] / (1.76 * 1.76)).toStringAsFixed(1)),
-          steps: stepsList[i],
-          caloriesConsumed: consumed[i],
-          caloriesGoal: 2200,
-          caloriesBurned: burned[i],
-          proteinG: proteins[i],
-          proteinGoalG: 165.0,
-          carbsG: carbs[i],
-          carbsGoalG: 220.0,
-          fatG: fats[i],
-          fatGoalG: 70.0,
-          workoutMinutes: workouts[i],
-          workoutsCount: workouts[i] > 0 ? 1 : 0,
-          source: 'sample',
-          nutritionSource: 'fitia',
-          updatedAt: _clock(),
-        ),
-      );
-    }
-    _settings = _settings.copyWith(demoBodyDataEnabled: true);
-    _statusMessage =
-        'Datos de ejemplo cargados (Xiaomi Home + Fitia + Apple Salud).';
-    notifyListeners();
-    await Future.wait([
-      _storage.saveBodyMetrics(_bodyMetrics),
-      _storage.saveSettings(_settings),
-    ]);
-  }
-
   void _upsertBodyMetricInMemory(BodyDailyMetric incoming) {
     final idx = _bodyMetrics.indexWhere((m) => m.dateKey == incoming.dateKey);
     if (idx >= 0) {
@@ -613,13 +558,29 @@ class TrivoController extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
-  // SETTINGS & VERCEL CLOUD SYNC
+  // SETTINGS, NOTIFICATIONS & VERCEL CLOUD SYNC
   // ---------------------------------------------------------------------------
+
+  Future<bool> requestNotificationPermissions() =>
+      _notifications.requestPermissions();
+
+  Future<void> _syncReminders() async {
+    await _notifications.syncDailyReminders(
+      mindEnabled: _settings.mindRemindersEnabled,
+      mindTimes: _settings.mindReminderTimes,
+      mindLoggedToday: todayMindCompletedCount > 0,
+      spiritEnabled: _settings.spiritRemindersEnabled,
+      spiritTimes: _settings.spiritReminderTimes,
+      spiritLoggedToday: todaySpiritCompletedCount > 0,
+      nowOverride: today,
+    );
+  }
 
   Future<void> updateSettings(TrivoSettings next) async {
     _settings = next;
     notifyListeners();
     await _storage.saveSettings(_settings);
+    await _syncReminders();
   }
 
   Future<VercelSyncResult> testVercelConnection() {
@@ -695,6 +656,7 @@ class TrivoController extends ChangeNotifier {
         mindGoals: _mindGoals,
         mindLogs: _mindLogs,
         spiritItems: _spiritItems,
+        spiritLogs: _spiritLogs,
       ),
     );
 
@@ -705,6 +667,7 @@ class TrivoController extends ChangeNotifier {
       _mindGoals = List.of(merged.mindGoals);
       _mindLogs = List.of(merged.mindLogs);
       _spiritItems = List.of(merged.spiritItems);
+      _spiritLogs = List.of(merged.spiritLogs);
       _settings = _settings.copyWith(lastSyncedAt: _clock());
 
       await Future.wait([
@@ -712,8 +675,10 @@ class TrivoController extends ChangeNotifier {
         _storage.saveMindGoals(_mindGoals),
         _storage.saveMindLogs(_mindLogs),
         _storage.saveSpiritItems(_spiritItems),
+        _storage.saveSpiritLogs(_spiritLogs),
         _storage.saveSettings(_settings),
       ]);
+      await _syncReminders();
     }
 
     _isSyncingCloud = false;

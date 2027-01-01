@@ -122,23 +122,6 @@ class BodyScreen extends StatelessWidget {
                       foregroundColor: Colors.white,
                     ),
                   ),
-                  if (!controller.isHealthKitSupported || !todayMetric.hasAnyData)
-                    OutlinedButton.icon(
-                      onPressed: () async {
-                        await controller.loadSampleBodyMetrics();
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Datos de ejemplo de 7 días cargados.',
-                              ),
-                            ),
-                          );
-                        }
-                      },
-                      icon: const Icon(Icons.auto_graph_rounded, size: 17),
-                      label: const Text('Cargar ejemplo 7d'),
-                    ),
                 ],
               ),
             ],
