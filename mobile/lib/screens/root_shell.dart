@@ -45,6 +45,10 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
     widget.controller.setAppInForeground(inForeground);
     if (inForeground) {
       _checkPendingMedal();
+      if (widget.controller.isHealthKitSupported &&
+          !widget.controller.isSyncingHealth) {
+        widget.controller.syncAppleHealth();
+      }
     }
   }
 

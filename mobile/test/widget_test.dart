@@ -200,9 +200,10 @@ void main() {
     // Navigate to Cuerpo (redesigned 3 mandatory pillars)
     await tester.tap(find.text('Cuerpo').last);
     await tester.pumpAndSettle();
-    expect(find.text('1. Fitia · Déficit calórico'), findsOneWidget);
-    expect(find.text('2. Actividad · Salud de Huawei'), findsOneWidget);
-    expect(find.text('3. Pasos del reloj (> 11000)'), findsOneWidget);
+    expect(find.text('Déficit calórico'), findsOneWidget);
+    expect(find.text('Actividad'), findsWidgets);
+    expect(find.text('Pasos'), findsWidgets);
+    expect(find.text('Conectar Fitia'), findsOneWidget);
 
     // Navigate to Mente
     await tester.tap(find.text('Mente').last);
@@ -218,6 +219,7 @@ void main() {
     await tester.tap(find.byIcon(Icons.tune_rounded));
     await tester.pumpAndSettle();
     expect(find.text('Ajustes de Trivo'), findsOneWidget);
+    expect(find.text('Fuentes preferidas de Apple Salud'), findsOneWidget);
     expect(find.text('Categorías predefinidas'), findsOneWidget);
     expect(find.text('Recordatorios diarios'), findsOneWidget);
   });

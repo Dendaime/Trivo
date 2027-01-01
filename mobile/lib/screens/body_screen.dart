@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../config/trivo_config.dart';
 import '../models/body_metric.dart';
 import '../state/trivo_controller.dart';
 import '../theme/trivo_theme.dart';
@@ -30,215 +32,146 @@ class BodyScreen extends StatelessWidget {
     final activityOk = today.isActivityCompleted;
     final stepsOk = today.isStepsCompleted(stepGoal: stepGoal);
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-      children: [
-        Row(
-          children: [
-            const PillarBadge(
-              label: 'Cuerpo · Metas diarias',
-              color: TrivoColors.bodyPrimary,
-              icon: Icons.favorite_rounded,
-            ),
-            const Spacer(),
-            FilledButton.icon(
-              onPressed: controller.isSyncingHealth
-                  ? null
-                  : () async {
-                      final res = await controller.syncAppleHealth();
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(res.message)),
-                        );
-                      }
-                    },
-              icon: controller.isSyncingHealth
-                  ? const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : const Icon(Icons.sync_rounded, size: 17),
-              label: const Text('Sincronizar'),
-              style: FilledButton.styleFrom(
-                backgroundColor: TrivoColors.bodyPrimary,
-                foregroundColor: Colors.white,
-                visualDensity: VisualDensity.compact,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-
-        // 1. HERO MEDAL CARD (2/3 = 100%, 3/3 = GOLD MEDAL)
-        ChromeCard(
-          accentColor:
-              goldUnlocked ? const Color(0xFFF5C542) : TrivoColors.bodyPrimary,
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
-          child: Row(
+    return RefreshIndicator(
+      color: TrivoColors.bodyPrimary,
+      onRefresh: () async {
+        await controller.syncAppleHealth();
+        await controller.syncFitiaNutrition();
+      },
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+        children: [
+          Row(
             children: [
-              TrivoGoldMedal(
-                unlocked: goldUnlocked,
-                progress: completed / 3.0,
-                size: 78,
+              const PillarBadge(
+                label: 'Cuerpo · Metas diarias',
+                color: TrivoColors.bodyPrimary,
+                icon: Icons.favorite_rounded,
               ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      goldUnlocked
-                          ? '¡Medalla dorada desbloqueada!'
-                          : completed == 2
-                              ? '100% cumplido · Falta 1 para oro'
-                              : '$pct% · $completed de 3 parámetros',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        color: goldUnlocked
-                            ? const Color(0xFFD49B1A)
-                            : null,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '2 de 3 garantizan el 100% de Cuerpo. 3 de 3 desbloquean la medalla dorada.',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurface
-                            .withValues(alpha: 0.65),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        _MiniStatusPill(label: 'Fitia', done: fitiaOk),
-                        _MiniStatusPill(label: 'Actividad', done: activityOk),
-                        _MiniStatusPill(label: 'Pasos', done: stepsOk),
-                      ],
-                    ),
-                  ],
+              const Spacer(),
+              if (controller.isSyncingHealth)
+                const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: TrivoColors.bodyPrimary,
+                  ),
                 ),
-              ),
             ],
           ),
-        ),
-        const SizedBox(height: 14),
+          const SizedBox(height: 14),
 
-        // 2. PARAMETER 1: FITIA (Deficit ±10% range bar)
-        _FitiaPillarCard(
-          metric: today,
-          isOk: fitiaOk,
-          onSyncFitia: () async {
-            final res = await controller.syncFitiaNutrition();
-            if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text(res.message)),
-              );
-            }
-          },
-          onToggleManual: (val) => controller.setTodayFitiaOverride(val),
-          onEditValues: () => _openFitiaSheet(context, today),
-        ),
-        const SizedBox(height: 14),
-
-        // 3. PARAMETER 2: ACTIVIDAD (Huawei Health -> Apple Health)
-        _ActivityPillarCard(
-          metric: today,
-          isOk: activityOk,
-          onEditActivity: () => _openActivitySheet(context, today),
-        ),
-        const SizedBox(height: 14),
-
-        // 4. PARAMETER 3: PASOS DEL RELOJ (> 11,000 Huawei watch steps, NOT iPhone)
-        _WatchStepsPillarCard(
-          metric: today,
-          stepGoal: stepGoal,
-          preferredSource: controller.settings.preferredStepSource,
-          isOk: stepsOk,
-          onEditSteps: () => _openStepsSheet(context, today, stepGoal),
-        ),
-        const SizedBox(height: 14),
-
-        // 5. DIAGNOSTICS: Apple Health sources detected (to verify Huawei Health sharing)
-        ChromeCard(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-          child: Material(
-            color: Colors.transparent,
-            child: ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              childrenPadding: const EdgeInsets.only(bottom: 10),
-            leading: Icon(
-              Icons.sensors_rounded,
-              size: 20,
-              color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
-            ),
-            title: Text(
-              'Fuentes detectadas en Apple Salud',
-              style: theme.textTheme.labelLarge?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            subtitle: Text(
-              'Filtro actual de reloj: "${controller.settings.preferredStepSource}"',
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.58),
-              ),
-            ),
-            children: [
-              if (today.detectedSources.isEmpty)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'Tocá "Sincronizar" arriba para detectar si Salud de Huawei comparte pasos y entrenamientos con Apple Salud.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color:
-                          theme.colorScheme.onSurface.withValues(alpha: 0.65),
-                    ),
-                  ),
-                )
-              else ...[
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'Tocá la fuente que corresponde a tu reloj Huawei:',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color:
-                          theme.colorScheme.onSurface.withValues(alpha: 0.65),
-                    ),
-                  ),
+          // 1. HERO MEDAL CARD (2/3 = 100%, 3/3 = GOLD MEDAL)
+          ChromeCard(
+            accentColor:
+                goldUnlocked ? const Color(0xFFF5C542) : TrivoColors.bodyPrimary,
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+            child: Row(
+              children: [
+                TrivoGoldMedal(
+                  unlocked: goldUnlocked,
+                  progress: completed / 3.0,
+                  size: 78,
                 ),
-                const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: today.detectedSources.map((src) {
-                      final selected = src.toLowerCase().contains(
-                            controller.settings.preferredStepSource
-                                .toLowerCase(),
-                          );
-                      return ChoiceChip(
-                        label: Text(src),
-                        selected: selected,
-                        onSelected: (_) =>
-                            controller.setPreferredStepSource(src),
-                      );
-                    }).toList(),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        goldUnlocked
+                            ? '¡Medalla dorada desbloqueada!'
+                            : completed == 2
+                                ? '100% en Cuerpo · Falta 1 para oro'
+                                : '$pct% · $completed de 3 parámetros',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: goldUnlocked
+                              ? const Color(0xFFD49B1A)
+                              : null,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '2 de 3 garantizan el 100% de Cuerpo. Con Mente y Espíritu al 100% obtenés Plata (2/3) u Oro (3/3).',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurface
+                              .withValues(alpha: 0.65),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          _MiniStatusPill(label: 'Déficit', done: fitiaOk),
+                          _MiniStatusPill(label: 'Actividad', done: activityOk),
+                          _MiniStatusPill(label: 'Pasos', done: stepsOk),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
               ],
-            ],
+            ),
           ),
+          const SizedBox(height: 14),
+
+          // 2. Déficit calórico (Fitia MCP)
+          _FitiaPillarCard(
+            metric: today,
+            isOk: fitiaOk,
+            onConnectFitia: () => _openFitiaOAuth(context),
+            onSyncFitia: () async {
+              final res = await controller.syncFitiaNutrition();
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(res.message)),
+                );
+              }
+            },
+            onToggleManual: (val) => controller.setTodayFitiaOverride(val),
+            onEditValues: () => _openFitiaSheet(context, today),
           ),
-        ),
-      ],
+          const SizedBox(height: 14),
+
+          // 3. Actividad
+          _ActivityPillarCard(
+            metric: today,
+            isOk: activityOk,
+            onEditActivity: () => _openActivitySheet(context, today),
+          ),
+          const SizedBox(height: 14),
+
+          // 4. Pasos
+          _WatchStepsPillarCard(
+            metric: today,
+            stepGoal: stepGoal,
+            preferredSource: controller.settings.preferredStepSource,
+            isOk: stepsOk,
+            onEditSteps: () => _openStepsSheet(context, today, stepGoal),
+          ),
+        ],
+      ),
     );
+  }
+
+  Future<void> _openFitiaOAuth(BuildContext context) async {
+    final baseUrl = controller.settings.vercelApiUrl.trim().isNotEmpty
+        ? controller.settings.vercelApiUrl.trim()
+        : TrivoConfig.apiBaseUrl;
+    final cleaned = baseUrl.replaceAll(RegExp(r'/+$'), '');
+    final uri = Uri.parse('$cleaned/api/fitia/connect');
+    final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!launched && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No se pudo abrir el inicio de sesión de Fitia.'),
+        ),
+      );
+    }
   }
 
   Future<void> _openFitiaSheet(
@@ -550,6 +483,7 @@ class _FitiaPillarCard extends StatelessWidget {
   const _FitiaPillarCard({
     required this.metric,
     required this.isOk,
+    required this.onConnectFitia,
     required this.onSyncFitia,
     required this.onToggleManual,
     required this.onEditValues,
@@ -557,6 +491,7 @@ class _FitiaPillarCard extends StatelessWidget {
 
   final BodyDailyMetric metric;
   final bool isOk;
+  final VoidCallback onConnectFitia;
   final VoidCallback onSyncFitia;
   final ValueChanged<bool?> onToggleManual;
   final VoidCallback onEditValues;
@@ -589,7 +524,7 @@ class _FitiaPillarCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '1. Fitia · Déficit calórico',
+                      'Déficit calórico',
                       style: theme.textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w800,
                       ),
@@ -661,7 +596,13 @@ class _FitiaPillarCard extends StatelessWidget {
           const SizedBox(height: 10),
           Wrap(
             spacing: 8,
+            runSpacing: 6,
             children: [
+              ActionChip(
+                avatar: const Icon(Icons.link_rounded, size: 16),
+                label: const Text('Conectar Fitia'),
+                onPressed: onConnectFitia,
+              ),
               ChoiceChip(
                 label: const Text('Dentro del rango'),
                 selected: metric.fitiaSuccessOverride == true,
@@ -790,7 +731,7 @@ class _ActivityPillarCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '2. Actividad · Salud de Huawei',
+                  'Actividad',
                   style: theme.textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w800,
                   ),
@@ -860,7 +801,7 @@ class _WatchStepsPillarCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '3. Pasos del reloj (> $stepGoal)',
+                      'Pasos',
                       style: theme.textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w800,
                       ),

@@ -146,6 +146,10 @@ class TrivoController extends ChangeNotifier {
     notifyListeners();
 
     await _syncReminders();
+    if (isHealthKitSupported) {
+      // Keep Cuerpo continuously up to date with Apple Health on launch.
+      syncAppleHealth();
+    }
   }
 
   // ---------------------------------------------------------------------------

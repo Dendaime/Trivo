@@ -255,6 +255,49 @@ class _SettingsSheetState extends State<SettingsSheet> {
                 ),
               ],
             ),
+            const SizedBox(height: 16),
+
+            // Preferred Apple Health sources (moved from Cuerpo)
+            Text(
+              'Fuentes preferidas de Apple Salud',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Elegí la fuente que corresponde a tu reloj (filtro actual: "${s.preferredStepSource}").',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (widget.controller.todayBodyMetric.detectedSources.isEmpty)
+              Text(
+                'Aún no se detectaron fuentes. Deslizá hacia abajo en Cuerpo o abrí la app en iPhone para leer Apple Salud.',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.56),
+                ),
+              )
+            else
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children:
+                    widget.controller.todayBodyMetric.detectedSources.map((src) {
+                  final selected = src.toLowerCase().contains(
+                        s.preferredStepSource.toLowerCase(),
+                      );
+                  return ChoiceChip(
+                    label: Text(src),
+                    selected: selected,
+                    onSelected: (_) async {
+                      await widget.controller.setPreferredStepSource(src);
+                      if (mounted) setState(() {});
+                    },
+                  );
+                }).toList(),
+              ),
             const SizedBox(height: 20),
 
             // 3. Predefined Categories Manager (Mente & Espíritu)
