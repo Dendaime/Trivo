@@ -68,8 +68,8 @@ class _AchievementCalendarSheetState extends State<AchievementCalendarSheet> {
 
     final selectedMetric = c.bodyMetricForDate(_selectedDateKey);
     final selectedBodyDone = c.bodyCompletedCountForDate(_selectedDateKey);
-    final selectedGold = selectedBodyDone == 3;
-    final selectedSilver = selectedBodyDone == 2;
+    final selectedGold = c.isGoldMedalOnDate(_selectedDateKey);
+    final selectedSilver = !selectedGold && c.isSilverMedalOnDate(_selectedDateKey);
     final selectedMindDone = c.mindCompletedCountForDate(_selectedDateKey);
     final selectedSpiritDone = c.spiritCompletedCountForDate(_selectedDateKey);
     final mindTotal = c.activeMindGoals.length;
@@ -168,9 +168,8 @@ class _AchievementCalendarSheetState extends State<AchievementCalendarSheet> {
                 final key = HealthKitService.formatDateKey(dayDate);
                 final isToday = key == c.todayKey;
                 final isSelected = key == _selectedDateKey;
-                final bodyCount = c.bodyCompletedCountForDate(key);
-                final isGold = bodyCount == 3;
-                final isSilver = bodyCount == 2;
+                final isGold = c.isGoldMedalOnDate(key);
+                final isSilver = !isGold && c.isSilverMedalOnDate(key);
                 final mindDone = c.mindCompletedCountForDate(key) > 0;
                 final spiritDone = c.spiritCompletedCountForDate(key) > 0;
 

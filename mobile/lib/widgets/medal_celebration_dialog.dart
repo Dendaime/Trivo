@@ -188,8 +188,8 @@ class _MedalCelebrationDialogState extends State<MedalCelebrationDialog>
                       const SizedBox(height: 8),
                       Text(
                         isGold
-                            ? 'Completaste 3 de 3 parámetros en Cuerpo hoy. Día perfecto.'
-                            : 'Lograste 2 de 3 parámetros en Cuerpo hoy (100%). ¡Un paso más para el oro!',
+                            ? '100% en Mente, 100% en Espíritu y 3/3 en Cuerpo. ¡Día perfecto!'
+                            : '100% en Mente, 100% en Espíritu y 2/3 en Cuerpo (100%). Con 3/3 en Cuerpo desbloqueás el oro.',
                         textAlign: TextAlign.center,
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: theme.colorScheme.onSurface

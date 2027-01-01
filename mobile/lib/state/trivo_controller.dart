@@ -198,6 +198,33 @@ class TrivoController extends ChangeNotifier {
   bool isBodySilverOrGoldOnDate(String dateKey) =>
       bodyCompletedCountForDate(dateKey) >= 2;
 
+  bool isMind100OnDate(String dateKey) {
+    final total = activeMindGoals.length;
+    if (total == 0) return false;
+    return _mindCompletedCountForDate(dateKey) >= total;
+  }
+
+  bool isSpirit100OnDate(String dateKey) {
+    final total = activeSpiritItems.length;
+    if (total == 0) return false;
+    return _spiritCompletedCountForDate(dateKey) >= total;
+  }
+
+  /// Medalla Plateada: 100% Mente + 100% Cuerpo (2/3) + 100% Espíritu.
+  bool isSilverMedalOnDate(String dateKey) =>
+      isMind100OnDate(dateKey) &&
+      isSpirit100OnDate(dateKey) &&
+      isBodySilverOrGoldOnDate(dateKey);
+
+  /// Medalla Dorada: 100% Mente + 3/3 Cuerpo + 100% Espíritu.
+  bool isGoldMedalOnDate(String dateKey) =>
+      isMind100OnDate(dateKey) &&
+      isSpirit100OnDate(dateKey) &&
+      isBodyGoldOnDate(dateKey);
+
+  bool get todaySilverMedalUnlocked => isSilverMedalOnDate(todayKey);
+  bool get todayGoldMedalUnlocked => isGoldMedalOnDate(todayKey);
+
   int get bodyCurrentStreak {
     int streak = 0;
     final start = DateTime(today.year, today.month, today.day);
@@ -320,9 +347,10 @@ class TrivoController extends ChangeNotifier {
         ),
       );
     }
-    notifyListeners();
     await _storage.saveMindLogs(_mindLogs);
     await _syncReminders();
+    await _checkAndCelebrateMedal();
+    notifyListeners();
   }
 
   Future<void> addMindGoal({
@@ -438,9 +466,10 @@ class TrivoController extends ChangeNotifier {
         ),
       );
     }
-    notifyListeners();
     await _storage.saveSpiritLogs(_spiritLogs);
     await _syncReminders();
+    await _checkAndCelebrateMedal();
+    notifyListeners();
   }
 
   Future<void> addSpiritItem({
@@ -759,13 +788,12 @@ class TrivoController extends ChangeNotifier {
     return result;
   }
 
-  /// Checks if today's Cuerpo completion crossed Silver (2/3) or Gold (3/3)
-  /// and celebrates ONCE per day per tier (in-app animation or notification if backgrounded).
+  /// Checks if today's 3 dimensions unlocked Silver (100% Mente + 100% Espíritu + Cuerpo 2/3)
+  /// or Gold (100% Mente + 100% Espíritu + Cuerpo 3/3), celebrating ONCE per day per tier.
   Future<void> _checkAndCelebrateMedal() async {
-    final completed = todayBodyCompletedCount;
     final key = todayKey;
 
-    if (completed == 3 && _settings.lastAwardedGoldDateKey != key) {
+    if (todayGoldMedalUnlocked && _settings.lastAwardedGoldDateKey != key) {
       _settings = _settings.copyWith(
         lastAwardedGoldDateKey: key,
         lastAwardedSilverDateKey: key,
@@ -779,7 +807,7 @@ class TrivoController extends ChangeNotifier {
       return;
     }
 
-    if (completed == 2 && _settings.lastAwardedSilverDateKey != key) {
+    if (todaySilverMedalUnlocked && _settings.lastAwardedSilverDateKey != key) {
       _settings = _settings.copyWith(lastAwardedSilverDateKey: key);
       await _storage.saveSettings(_settings);
       if (_isAppInForeground) {

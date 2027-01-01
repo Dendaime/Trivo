@@ -94,8 +94,8 @@ class NotificationService {
             ? '¡Medalla dorada desbloqueada!'
             : '¡Medalla plateada obtenida!',
         body: isGold
-            ? 'Completaste 3 de 3 parámetros en Cuerpo hoy. Tocá para ver tu medalla.'
-            : 'Alcanzaste el 100% en Cuerpo (2 de 3) hoy. Tocá para ver tu medalla.',
+            ? '100% en Mente, 100% en Espíritu y 3/3 en Cuerpo hoy. Tocá para ver tu medalla.'
+            : '100% en Mente, 100% en Espíritu y 2/3 en Cuerpo hoy. Tocá para ver tu medalla.',
         notificationDetails: details,
         payload: 'medal:${isGold ? 'gold' : 'silver'}:$dateKey',
       );

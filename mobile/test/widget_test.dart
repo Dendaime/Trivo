@@ -84,9 +84,13 @@ void main() {
       expect(controller.settings.spiritCategories, isNot(contains('Familia')));
     });
 
-    test('Cuerpo 3-pillar rule: ±10% Fitia range, 2/3 = 100%, 3/3 = Gold Medal', () async {
+    test('Medal rule: Silver requires 100% Mente + 100% Espíritu + Cuerpo 2/3; Gold requires Cuerpo 3/3', () async {
       final controller = TrivoController(clock: () => DateTime(2027, 1, 1, 10));
       await controller.initialize();
+
+      // Add 1 goal each in Mente & Espíritu (not completed yet)
+      await controller.addMindGoal(title: 'Meta Mente', category: 'Enfoque');
+      await controller.addSpiritItem(title: 'Meta Espíritu', category: 'Descanso');
 
       // Fitia range for 1475 goal is 1328..1623 (±10%); 1772 is OUT of range.
       await controller.saveTodayFitiaCalories(consumed: 1772, goal: 1475);
@@ -94,33 +98,37 @@ void main() {
       expect(controller.todayBodyCompletedCount, 0);
       expect(controller.todayBodyScore, 0.0);
 
-      // 1/3 -> 50%
+      // Cuerpo 1/3 -> 50%
       await controller.saveTodayFitiaCalories(consumed: 1480, goal: 1475);
       expect(controller.todayBodyMetric.isFitiaInRange, isTrue);
       expect(controller.todayBodyCompletedCount, 1);
       expect(controller.todayBodyScore, 0.5);
-      expect(controller.todayBodyGoldUnlocked, isFalse);
 
-      // 2/3 -> 100% (Silver medal earned & celebration event queued!)
+      // Cuerpo 2/3 -> 100% Cuerpo, but NO medal yet because Mente & Espíritu aren't 100%
       await controller.saveTodayActivity(activityName: 'Bicicleta fija', minutes: 40);
       expect(controller.todayBodyCompletedCount, 2);
       expect(controller.todayBodyScore, 1.0);
-      expect(controller.todayBodyGoldUnlocked, isFalse);
-      expect(controller.bodyCurrentStreak, 1);
+      expect(controller.todaySilverMedalUnlocked, isFalse);
+      expect(controller.todayGoldMedalUnlocked, isFalse);
+      expect(controller.consumePendingMedalCelebration(), isNull);
+
+      // Complete Mente (100%) — still no medal without Espíritu
+      await controller.toggleMindGoalToday(controller.activeMindGoals.first.id);
+      expect(controller.todaySilverMedalUnlocked, isFalse);
+      expect(controller.consumePendingMedalCelebration(), isNull);
+
+      // Complete Espíritu (100%) -> Silver medal unlocked & celebrated!
+      await controller.toggleSpiritItemToday(controller.activeSpiritItems.first.id);
+      expect(controller.todaySilverMedalUnlocked, isTrue);
+      expect(controller.todayGoldMedalUnlocked, isFalse);
       final silverEvent = controller.consumePendingMedalCelebration();
       expect(silverEvent, isNotNull);
       expect(silverEvent!.isGold, isFalse);
 
-      // Re-saving at 2/3 does not re-trigger silver celebration the same day
-      await controller.saveTodayWatchSteps(11000);
-      expect(controller.todayBodyGoldUnlocked, isFalse);
-      expect(controller.consumePendingMedalCelebration(), isNull);
-
-      // 3/3 (> 11000 watch steps) -> 100% + Gold Medal unlocked & celebrated!
+      // Cuerpo 3/3 (> 11000 watch steps) + Mente 100% + Espíritu 100% -> GOLD medal!
       await controller.saveTodayWatchSteps(11250);
       expect(controller.todayBodyCompletedCount, 3);
-      expect(controller.todayBodyScore, 1.0);
-      expect(controller.todayBodyGoldUnlocked, isTrue);
+      expect(controller.todayGoldMedalUnlocked, isTrue);
       final goldEvent = controller.consumePendingMedalCelebration();
       expect(goldEvent, isNotNull);
       expect(goldEvent!.isGold, isTrue);

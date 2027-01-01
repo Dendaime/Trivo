@@ -122,7 +122,7 @@ class TodayScreen extends StatelessWidget {
                 bodyScore: controller.todayBodyScore,
                 mindScore: controller.todayMindScore,
                 spiritScore: controller.todaySpiritScore,
-                goldMedalUnlocked: controller.todayBodyGoldUnlocked,
+                goldMedalUnlocked: controller.todayGoldMedalUnlocked,
                 size: 152,
               ),
               const SizedBox(width: 16),
@@ -133,12 +133,10 @@ class TodayScreen extends StatelessWidget {
                     _MiniPillarBar(
                       label: 'Cuerpo',
                       score: controller.todayBodyScore,
-                      color: controller.todayBodyGoldUnlocked
+                      color: controller.todayGoldMedalUnlocked
                           ? const Color(0xFFD49B1A)
                           : TrivoColors.bodyPrimary,
-                      detail: controller.todayBodyGoldUnlocked
-                          ? '3/3 · Medalla dorada'
-                          : '${controller.todayBodyCompletedCount}/3 parámetros',
+                      detail: '${controller.todayBodyCompletedCount}/3 parámetros',
                       onTap: () => onNavigateTab(1),
                     ),
                     const SizedBox(height: 12),
