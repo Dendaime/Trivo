@@ -12,6 +12,16 @@ import '../services/local_storage_service.dart';
 import '../services/notification_service.dart';
 import '../services/vercel_sync_service.dart';
 
+class MedalAwardEvent {
+  const MedalAwardEvent({
+    required this.isGold,
+    required this.dateKey,
+  });
+
+  final bool isGold;
+  final String dateKey;
+}
+
 class DailyCompletionPoint {
   const DailyCompletionPoint({
     required this.dateKey,
@@ -56,6 +66,8 @@ class TrivoController extends ChangeNotifier {
   bool _isLoading = true;
   bool _isSyncingHealth = false;
   bool _isSyncingCloud = false;
+  bool _isAppInForeground = true;
+  MedalAwardEvent? _pendingMedalCelebration;
   String? _statusMessage;
 
   List<BodyDailyMetric> _bodyMetrics = [];
@@ -70,6 +82,7 @@ class TrivoController extends ChangeNotifier {
   bool get isSyncingCloud => _isSyncingCloud;
   bool get isHealthKitSupported => _healthService.isSupportedOnCurrentPlatform;
   bool get areNotificationsSupported => _notifications.isSupported;
+  MedalAwardEvent? get pendingMedalCelebration => _pendingMedalCelebration;
   String? get statusMessage => _statusMessage;
 
   TrivoSettings get settings => _settings;
@@ -94,6 +107,21 @@ class TrivoController extends ChangeNotifier {
   DateTime get today => _clock();
   String get todayKey => HealthKitService.formatDateKey(today);
 
+  void setAppInForeground(bool inForeground) {
+    _isAppInForeground = inForeground;
+  }
+
+  MedalAwardEvent? consumePendingMedalCelebration() {
+    final event = _pendingMedalCelebration;
+    _pendingMedalCelebration = null;
+    return event;
+  }
+
+  void openMedalCelebration({required bool isGold, required String dateKey}) {
+    _pendingMedalCelebration = MedalAwardEvent(isGold: isGold, dateKey: dateKey);
+    notifyListeners();
+  }
+
   /// Initializes state from local storage cleanly (no seeded example data).
   Future<void> initialize() async {
     _isLoading = true;
@@ -107,6 +135,12 @@ class TrivoController extends ChangeNotifier {
     _spiritItems = List.of(snapshot.spiritItems);
     _spiritLogs = List.of(snapshot.spiritLogs);
     _settings = snapshot.settings;
+
+    await _notifications.initialize(
+      onMedalTap: (isGold, dateKey) {
+        openMedalCelebration(isGold: isGold, dateKey: dateKey);
+      },
+    );
 
     _isLoading = false;
     notifyListeners();
@@ -136,6 +170,56 @@ class TrivoController extends ChangeNotifier {
         stepGoal: _settings.dailyStepGoal,
         burnGoal: _settings.dailyBurnGoal,
       );
+
+  int get todayBodyCompletedCount => todayBodyMetric.completedPillarsCount(
+        stepGoal: _settings.dailyStepGoal,
+      );
+
+  bool get todayBodyGoldUnlocked => todayBodyMetric.isGoldMedalUnlocked(
+        stepGoal: _settings.dailyStepGoal,
+      );
+
+  BodyDailyMetric? bodyMetricForDate(String dateKey) {
+    for (final m in _bodyMetrics) {
+      if (m.dateKey == dateKey) return m;
+    }
+    return null;
+  }
+
+  int bodyCompletedCountForDate(String dateKey) {
+    final m = bodyMetricForDate(dateKey);
+    if (m == null) return 0;
+    return m.completedPillarsCount(stepGoal: _settings.dailyStepGoal);
+  }
+
+  bool isBodyGoldOnDate(String dateKey) =>
+      bodyCompletedCountForDate(dateKey) == 3;
+
+  bool isBodySilverOrGoldOnDate(String dateKey) =>
+      bodyCompletedCountForDate(dateKey) >= 2;
+
+  int get bodyCurrentStreak {
+    int streak = 0;
+    final start = DateTime(today.year, today.month, today.day);
+    for (var offset = 0; offset < 365; offset++) {
+      final date = start.subtract(Duration(days: offset));
+      final key = HealthKitService.formatDateKey(date);
+      if (isBodySilverOrGoldOnDate(key)) {
+        streak++;
+      } else if (offset == 0) {
+        continue;
+      } else {
+        break;
+      }
+    }
+    return streak;
+  }
+
+  int mindCompletedCountForDate(String dateKey) =>
+      _mindCompletedCountForDate(dateKey);
+
+  int spiritCompletedCountForDate(String dateKey) =>
+      _spiritCompletedCountForDate(dateKey);
 
   int get todayMindCompletedCount => _mindCompletedCountForDate(todayKey);
 
@@ -496,24 +580,151 @@ class TrivoController extends ChangeNotifier {
     _statusMessage = null;
     notifyListeners();
 
-    final result = await _healthService.syncRecentDays(days: 7);
+    final result = await _healthService.syncRecentDays(
+      days: 7,
+      preferredStepSource: _settings.preferredStepSource,
+    );
     if (result.success && result.metrics.isNotEmpty) {
       for (final incoming in result.metrics) {
-        _upsertBodyMetricInMemory(incoming);
+        final existingIdx =
+            _bodyMetrics.indexWhere((m) => m.dateKey == incoming.dateKey);
+        if (existingIdx >= 0) {
+          final existing = _bodyMetrics[existingIdx];
+          // Preserve manual Fitia override/goal/macros and manual activity when syncing HealthKit.
+          _bodyMetrics[existingIdx] = incoming.copyWith(
+            caloriesGoal: existing.caloriesGoal,
+            proteinG: existing.proteinG,
+            proteinGoalG: existing.proteinGoalG,
+            carbsG: existing.carbsG,
+            carbsGoalG: existing.carbsGoalG,
+            fatG: existing.fatG,
+            fatGoalG: existing.fatGoalG,
+            caloriesConsumed: incoming.caloriesConsumed > 0
+                ? incoming.caloriesConsumed
+                : existing.caloriesConsumed,
+            fitiaSuccessOverride: existing.fitiaSuccessOverride,
+            nutritionSource: existing.nutritionSource ?? incoming.nutritionSource,
+            activityName: incoming.activityName ?? existing.activityName,
+            activitySource: incoming.activitySource ?? existing.activitySource,
+            workoutsCount: incoming.workoutsCount > 0
+                ? incoming.workoutsCount
+                : existing.workoutsCount,
+            workoutMinutes: incoming.workoutMinutes > 0
+                ? incoming.workoutMinutes
+                : existing.workoutMinutes,
+          );
+        } else {
+          _upsertBodyMetricInMemory(incoming);
+        }
       }
+      _bodyMetrics.sort((a, b) => b.dateKey.compareTo(a.dateKey));
       await _storage.saveBodyMetrics(_bodyMetrics);
     }
 
     _isSyncingHealth = false;
     _statusMessage = result.message;
+    await _checkAndCelebrateMedal();
     notifyListeners();
     return result;
   }
 
+  Future<void> setTodayFitiaOverride(bool? inRange) async {
+    final current = todayBodyMetric;
+    _upsertBodyMetricInMemory(
+      inRange == null
+          ? current.copyWith(clearFitiaOverride: true, updatedAt: _clock())
+          : current.copyWith(
+              fitiaSuccessOverride: inRange,
+              nutritionSource: current.nutritionSource ?? 'fitia',
+              updatedAt: _clock(),
+            ),
+    );
+    await _storage.saveBodyMetrics(_bodyMetrics);
+    await _checkAndCelebrateMedal();
+    notifyListeners();
+  }
+
+  Future<void> saveTodayFitiaCalories({
+    required int consumed,
+    required int? goal,
+    double? proteinG,
+    double? proteinGoalG,
+    double? carbsG,
+    double? carbsGoalG,
+    double? fatG,
+    double? fatGoalG,
+  }) async {
+    final current = todayBodyMetric;
+    _upsertBodyMetricInMemory(
+      current.copyWith(
+        caloriesConsumed: consumed,
+        caloriesGoal: goal,
+        clearCaloriesGoal: goal == null,
+        proteinG: proteinG ?? current.proteinG,
+        proteinGoalG: proteinGoalG ?? current.proteinGoalG,
+        carbsG: carbsG ?? current.carbsG,
+        carbsGoalG: carbsGoalG ?? current.carbsGoalG,
+        fatG: fatG ?? current.fatG,
+        fatGoalG: fatGoalG ?? current.fatGoalG,
+        clearFitiaOverride: true,
+        nutritionSource: 'fitia',
+        updatedAt: _clock(),
+      ),
+    );
+    await _storage.saveBodyMetrics(_bodyMetrics);
+    await _checkAndCelebrateMedal();
+    notifyListeners();
+  }
+
+  Future<void> saveTodayActivity({
+    required String? activityName,
+    required int minutes,
+  }) async {
+    final current = todayBodyMetric;
+    final cleanName = activityName?.trim() ?? '';
+    _upsertBodyMetricInMemory(
+      current.copyWith(
+        activityName: cleanName.isEmpty ? null : cleanName,
+        clearActivityName: cleanName.isEmpty,
+        activitySource: cleanName.isEmpty ? null : 'Manual (Huawei Salud)',
+        clearActivitySource: cleanName.isEmpty,
+        workoutsCount: cleanName.isEmpty ? 0 : 1,
+        workoutMinutes: cleanName.isEmpty ? 0 : minutes,
+        updatedAt: _clock(),
+      ),
+    );
+    await _storage.saveBodyMetrics(_bodyMetrics);
+    await _checkAndCelebrateMedal();
+    notifyListeners();
+  }
+
+  Future<void> saveTodayWatchSteps(int steps) async {
+    final current = todayBodyMetric;
+    _upsertBodyMetricInMemory(
+      current.copyWith(
+        watchSteps: steps,
+        watchStepSource: steps > 0 ? 'Manual (Reloj Huawei)' : null,
+        clearWatchStepSource: steps == 0,
+        updatedAt: _clock(),
+      ),
+    );
+    await _storage.saveBodyMetrics(_bodyMetrics);
+    await _checkAndCelebrateMedal();
+    notifyListeners();
+  }
+
+  Future<void> setPreferredStepSource(String source) async {
+    await updateSettings(_settings.copyWith(preferredStepSource: source.trim()));
+    if (isHealthKitSupported) {
+      await syncAppleHealth();
+    }
+  }
+
   Future<void> saveManualBodyMetric(BodyDailyMetric metric) async {
     _upsertBodyMetricInMemory(metric.copyWith(updatedAt: _clock()));
-    notifyListeners();
     await _storage.saveBodyMetrics(_bodyMetrics);
+    await _checkAndCelebrateMedal();
+    notifyListeners();
   }
 
   Future<FitiaSummaryResult> syncFitiaNutrition() async {
@@ -540,11 +751,43 @@ class TrivoController extends ChangeNotifier {
         ),
       );
       await _storage.saveBodyMetrics(_bodyMetrics);
+      await _checkAndCelebrateMedal();
     }
 
     _statusMessage = result.message;
     notifyListeners();
     return result;
+  }
+
+  /// Checks if today's Cuerpo completion crossed Silver (2/3) or Gold (3/3)
+  /// and celebrates ONCE per day per tier (in-app animation or notification if backgrounded).
+  Future<void> _checkAndCelebrateMedal() async {
+    final completed = todayBodyCompletedCount;
+    final key = todayKey;
+
+    if (completed == 3 && _settings.lastAwardedGoldDateKey != key) {
+      _settings = _settings.copyWith(
+        lastAwardedGoldDateKey: key,
+        lastAwardedSilverDateKey: key,
+      );
+      await _storage.saveSettings(_settings);
+      if (_isAppInForeground) {
+        _pendingMedalCelebration = MedalAwardEvent(isGold: true, dateKey: key);
+      } else {
+        await _notifications.showMedalNotification(isGold: true, dateKey: key);
+      }
+      return;
+    }
+
+    if (completed == 2 && _settings.lastAwardedSilverDateKey != key) {
+      _settings = _settings.copyWith(lastAwardedSilverDateKey: key);
+      await _storage.saveSettings(_settings);
+      if (_isAppInForeground) {
+        _pendingMedalCelebration = MedalAwardEvent(isGold: false, dateKey: key);
+      } else {
+        await _notifications.showMedalNotification(isGold: false, dateKey: key);
+      }
+    }
   }
 
   void _upsertBodyMetricInMemory(BodyDailyMetric incoming) {
@@ -679,6 +922,7 @@ class TrivoController extends ChangeNotifier {
         _storage.saveSettings(_settings),
       ]);
       await _syncReminders();
+      await _checkAndCelebrateMedal();
     }
 
     _isSyncingCloud = false;

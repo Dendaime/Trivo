@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import '../state/trivo_controller.dart';
 import '../theme/trivo_theme.dart';
+import '../widgets/achievement_calendar_sheet.dart';
 import '../widgets/chrome_card.dart';
 import '../widgets/trivo_asterisk_gauge.dart';
+import '../widgets/trivo_gold_medal.dart';
 
 /// Main daily screen ("Hoy") unifying Cuerpo, Mente, and Espíritu in one frictionless view.
 class TodayScreen extends StatelessWidget {
@@ -46,7 +48,6 @@ class TodayScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final bodyToday = controller.todayBodyMetric;
-    final latestWeight = controller.latestBodyWithWeight?.weightKg;
     final activeMind = controller.activeMindGoals;
     final activeSpirit = controller.activeSpiritItems;
 
@@ -121,6 +122,7 @@ class TodayScreen extends StatelessWidget {
                 bodyScore: controller.todayBodyScore,
                 mindScore: controller.todayMindScore,
                 spiritScore: controller.todaySpiritScore,
+                goldMedalUnlocked: controller.todayBodyGoldUnlocked,
                 size: 152,
               ),
               const SizedBox(width: 16),
@@ -131,10 +133,12 @@ class TodayScreen extends StatelessWidget {
                     _MiniPillarBar(
                       label: 'Cuerpo',
                       score: controller.todayBodyScore,
-                      color: TrivoColors.bodyPrimary,
-                      detail: bodyToday.hasAnyData
-                          ? '${bodyToday.steps} pasos'
-                          : 'Sin sincronizar',
+                      color: controller.todayBodyGoldUnlocked
+                          ? const Color(0xFFD49B1A)
+                          : TrivoColors.bodyPrimary,
+                      detail: controller.todayBodyGoldUnlocked
+                          ? '3/3 · Medalla dorada'
+                          : '${controller.todayBodyCompletedCount}/3 parámetros',
                       onTap: () => onNavigateTab(1),
                     ),
                     const SizedBox(height: 12),
@@ -161,11 +165,93 @@ class TodayScreen extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 12),
 
-        // 1. CUERPO QUICK CARD
+        // Streak buttons (Cuerpo / Mente / Espíritu) + Calendar button
+        Row(
+          children: [
+            Expanded(
+              child: _StreakChipButton(
+                label: 'Cuerpo',
+                days: controller.bodyCurrentStreak,
+                color: controller.todayBodyGoldUnlocked
+                    ? const Color(0xFFD49B1A)
+                    : TrivoColors.bodyPrimary,
+                icon: Icons.favorite_rounded,
+                onTap: () => onNavigateTab(1),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _StreakChipButton(
+                label: 'Mente',
+                days: controller.mindCurrentStreak,
+                color: TrivoColors.mindPrimary,
+                icon: Icons.bolt_rounded,
+                onTap: () => onNavigateTab(2),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _StreakChipButton(
+                label: 'Espíritu',
+                days: controller.spiritCurrentStreak,
+                color: TrivoColors.spiritPrimary,
+                icon: Icons.auto_awesome_rounded,
+                onTap: () => onNavigateTab(3),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Material(
+              color: theme.colorScheme.surface,
+              borderRadius: BorderRadius.circular(16),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(16),
+                onTap: () {
+                  showModalBottomSheet<void>(
+                    context: context,
+                    isScrollControlled: true,
+                    showDragHandle: true,
+                    builder: (_) =>
+                        AchievementCalendarSheet(controller: controller),
+                  );
+                },
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: theme.colorScheme.outline.withValues(alpha: 0.7),
+                      width: 1.1,
+                    ),
+                  ),
+                  child: const Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.calendar_month_rounded, size: 19),
+                      SizedBox(height: 2),
+                      Text(
+                        'Logros',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+
+        // 1. CUERPO QUICK CARD (3 daily parameters + gold medal indicator)
         ChromeCard(
-          accentColor: TrivoColors.bodyPrimary,
+          accentColor: controller.todayBodyGoldUnlocked
+              ? const Color(0xFFF5C542)
+              : TrivoColors.bodyPrimary,
           onTap: () => onNavigateTab(1),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -176,6 +262,12 @@ class TodayScreen extends StatelessWidget {
                     label: 'Cuerpo',
                     color: TrivoColors.bodyPrimary,
                     icon: Icons.favorite_rounded,
+                  ),
+                  const SizedBox(width: 8),
+                  TrivoGoldMedal(
+                    unlocked: controller.todayBodyGoldUnlocked,
+                    progress: controller.todayBodyCompletedCount / 3.0,
+                    size: 26,
                   ),
                   const Spacer(),
                   TextButton.icon(
@@ -196,7 +288,7 @@ class TodayScreen extends StatelessWidget {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.sync_rounded, size: 17),
-                    label: const Text('Apple Salud'),
+                    label: const Text('Salud'),
                     style: TextButton.styleFrom(
                       foregroundColor: TrivoColors.bodyPrimary,
                       visualDensity: VisualDensity.compact,
@@ -209,33 +301,24 @@ class TodayScreen extends StatelessWidget {
                 children: [
                   Expanded(
                     child: _QuickStatTile(
-                      label: 'Peso',
-                      value: latestWeight != null
-                          ? '${latestWeight.toStringAsFixed(1)} kg'
-                          : '--',
+                      label: 'Fitia',
+                      value: bodyToday.isFitiaInRange ? 'OK' : '--',
                     ),
                   ),
                   Expanded(
                     child: _QuickStatTile(
-                      label: 'Pasos',
-                      value: bodyToday.steps > 0 ? '${bodyToday.steps}' : '--',
+                      label: 'Actividad',
+                      value: bodyToday.isActivityCompleted ? 'OK' : '--',
                     ),
                   ),
                   Expanded(
                     child: _QuickStatTile(
-                      label: 'Kcal activas',
-                      value: bodyToday.caloriesBurned > 0
-                          ? '${bodyToday.caloriesBurned}'
+                      label: 'Pasos reloj',
+                      value: bodyToday.watchSteps > 0
+                          ? '${bodyToday.watchSteps}'
                           : '--',
                     ),
                   ),
-                  if (bodyToday.caloriesRemaining != null)
-                    Expanded(
-                      child: _QuickStatTile(
-                        label: 'Kcal disp.',
-                        value: '${bodyToday.caloriesRemaining}',
-                      ),
-                    ),
                 ],
               ),
             ],
@@ -540,6 +623,79 @@ class _QuickStatTile extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _StreakChipButton extends StatelessWidget {
+  const _StreakChipButton({
+    required this.label,
+    required this.days,
+    required this.color,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final String label;
+  final int days;
+  final Color color;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Material(
+      color: color.withValues(alpha: isDark ? 0.14 : 0.09),
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: color.withValues(alpha: 0.35),
+              width: 1.0,
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, size: 13, color: color),
+                  const SizedBox(width: 3),
+                  Text(
+                    '${days}d',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w900,
+                      color: color,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  color: Theme.of(context)
+                      .colorScheme
+                      .onSurface
+                      .withValues(alpha: 0.72),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

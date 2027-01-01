@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../state/trivo_controller.dart';
 import '../theme/trivo_theme.dart';
+import '../widgets/medal_celebration_dialog.dart';
 import 'body_screen.dart';
 import 'mind_screen.dart';
 import 'settings_sheet.dart';
@@ -9,6 +10,7 @@ import 'today_screen.dart';
 
 /// Main adaptive shell holding the Trivo header brand mark and 4-tab navigation:
 /// Hoy (0), Cuerpo (1), Mente (2), Espíritu (3).
+/// Also observes app lifecycle and displays Silver/Gold medal celebrations.
 class RootShell extends StatefulWidget {
   const RootShell({super.key, required this.controller});
 
@@ -18,8 +20,58 @@ class RootShell extends StatefulWidget {
   State<RootShell> createState() => _RootShellState();
 }
 
-class _RootShellState extends State<RootShell> {
+class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
   int _index = 0;
+  bool _showingMedal = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    widget.controller.addListener(_onControllerChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkPendingMedal());
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final inForeground = state == AppLifecycleState.resumed;
+    widget.controller.setAppInForeground(inForeground);
+    if (inForeground) {
+      _checkPendingMedal();
+    }
+  }
+
+  void _onControllerChanged() {
+    _checkPendingMedal();
+  }
+
+  void _checkPendingMedal() {
+    if (!mounted || _showingMedal) return;
+    final event = widget.controller.pendingMedalCelebration;
+    if (event == null) return;
+
+    widget.controller.consumePendingMedalCelebration();
+    _showingMedal = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) {
+        _showingMedal = false;
+        return;
+      }
+      await MedalCelebrationDialog.show(
+        context,
+        isGold: event.isGold,
+        dateKey: event.dateKey,
+      );
+      _showingMedal = false;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {

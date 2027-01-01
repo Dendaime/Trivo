@@ -14,12 +14,14 @@ class TrivoAsteriskGauge extends StatelessWidget {
     required this.bodyScore,
     required this.mindScore,
     required this.spiritScore,
+    this.goldMedalUnlocked = false,
     this.size = 186,
   });
 
   final double bodyScore;
   final double mindScore;
   final double spiritScore;
+  final bool goldMedalUnlocked;
   final double size;
 
   @override
@@ -46,6 +48,7 @@ class TrivoAsteriskGauge extends StatelessWidget {
               mindProgress: mindP,
               spiritProgress: spiritP,
               overallProgress: overallP,
+              goldMedalUnlocked: goldMedalUnlocked,
               isDark: isDark,
             ),
           ),
@@ -61,6 +64,7 @@ class _TrivoAsteriskPainter extends CustomPainter {
     required this.mindProgress,
     required this.spiritProgress,
     required this.overallProgress,
+    required this.goldMedalUnlocked,
     required this.isDark,
   });
 
@@ -68,6 +72,7 @@ class _TrivoAsteriskPainter extends CustomPainter {
   final double mindProgress;
   final double spiritProgress;
   final double overallProgress;
+  final bool goldMedalUnlocked;
   final bool isDark;
 
   @override
@@ -255,16 +260,28 @@ class _TrivoAsteriskPainter extends CustomPainter {
       canvas.save();
       canvas.clipPath(path);
       final fillPaint = Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color(0xFFFFFFFF),
-            Color(0xFFDDE3EC),
-            Color(0xFF9EA8B8),
-            Color(0xFFF1F5F9),
-          ],
-        ).createShader(bounds);
+        ..shader = (goldMedalUnlocked
+                ? const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Color(0xFFFFF6C2),
+                      Color(0xFFF6C445),
+                      Color(0xFFB8820E),
+                      Color(0xFFFFDF73),
+                    ],
+                  )
+                : const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Color(0xFFFFFFFF),
+                      Color(0xFFDDE3EC),
+                      Color(0xFF9EA8B8),
+                      Color(0xFFF1F5F9),
+                    ],
+                  ))
+            .createShader(bounds);
       canvas.drawRect(fillRect, fillPaint);
 
       // Subtle glossy highlight across upper-left facet of the filled portion
@@ -304,8 +321,10 @@ class _TrivoAsteriskPainter extends CustomPainter {
     // Metallic border frame
     final borderPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.6
-      ..color = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+      ..strokeWidth = goldMedalUnlocked ? 2.0 : 1.6
+      ..color = goldMedalUnlocked
+          ? const Color(0xFF9A6B06)
+          : (isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B));
     canvas.drawPath(path, borderPaint);
   }
 
@@ -315,6 +334,7 @@ class _TrivoAsteriskPainter extends CustomPainter {
         oldDelegate.mindProgress != mindProgress ||
         oldDelegate.spiritProgress != spiritProgress ||
         oldDelegate.overallProgress != overallProgress ||
+        oldDelegate.goldMedalUnlocked != goldMedalUnlocked ||
         oldDelegate.isDark != isDark;
   }
 }

@@ -3,9 +3,15 @@ import '../models/body_metric.dart';
 import '../state/trivo_controller.dart';
 import '../theme/trivo_theme.dart';
 import '../widgets/chrome_card.dart';
+import '../widgets/trivo_gold_medal.dart';
 
-/// Cuerpo (Body - Red/Magenta) screen connected to Apple Health (HealthKit)
-/// as the hub for Xiaomi Home / Zepp Life and Fitia, plus manual entry fallback.
+/// Cuerpo (Body - Red/Magenta) focused on the 3 mandatory daily parameters:
+/// 1. Fitia: staying within Fitia's ±10% calorie deficit range.
+/// 2. Actividad: logging a workout from Huawei Health (e.g. stationary bike).
+/// 3. Pasos: > 11,000 steps recorded strictly by the Huawei watch (NOT iPhone).
+///
+/// 2/3 completed = 100% Cuerpo goal.
+/// 3/3 completed = 100% + unlocks the metallic GOLD Trivo medal!
 class BodyScreen extends StatelessWidget {
   const BodyScreen({super.key, required this.controller});
 
@@ -14,9 +20,15 @@ class BodyScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final todayMetric = controller.todayBodyMetric;
-    final latestWeightMetric = controller.latestBodyWithWeight;
-    final history = controller.bodyLast7Days;
+    final today = controller.todayBodyMetric;
+    final stepGoal = controller.settings.dailyStepGoal;
+    final completed = today.completedPillarsCount(stepGoal: stepGoal);
+    final goldUnlocked = today.isGoldMedalUnlocked(stepGoal: stepGoal);
+    final pct = (today.progressScore(stepGoal: stepGoal) * 100).round();
+
+    final fitiaOk = today.isFitiaInRange;
+    final activityOk = today.isActivityCompleted;
+    final stepsOk = today.isStepsCompleted(stepGoal: stepGoal);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
@@ -24,15 +36,33 @@ class BodyScreen extends StatelessWidget {
         Row(
           children: [
             const PillarBadge(
-              label: 'Cuerpo · Apple Salud',
+              label: 'Cuerpo · Metas diarias',
               color: TrivoColors.bodyPrimary,
               icon: Icons.favorite_rounded,
             ),
             const Spacer(),
             FilledButton.icon(
-              onPressed: () => _openManualEntrySheet(context, todayMetric),
-              icon: const Icon(Icons.edit_rounded, size: 16),
-              label: const Text('Registrar'),
+              onPressed: controller.isSyncingHealth
+                  ? null
+                  : () async {
+                      final res = await controller.syncAppleHealth();
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(res.message)),
+                        );
+                      }
+                    },
+              icon: controller.isSyncingHealth
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.sync_rounded, size: 17),
+              label: const Text('Sincronizar'),
               style: FilledButton.styleFrom(
                 backgroundColor: TrivoColors.bodyPrimary,
                 foregroundColor: Colors.white,
@@ -43,177 +73,53 @@ class BodyScreen extends StatelessWidget {
         ),
         const SizedBox(height: 14),
 
-        // Apple HealthKit Hub Card
+        // 1. HERO MEDAL CARD (2/3 = 100%, 3/3 = GOLD MEDAL)
         ChromeCard(
-          accentColor: TrivoColors.bodyPrimary,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      gradient: TrivoColors.bodyGradient,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(
-                      Icons.monitor_heart_rounded,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Hub Apple Health (HealthKit)',
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        Text(
-                          'Xiaomi Home / Zepp Life + Fitia → Apple Salud → Trivo',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: theme.colorScheme.onSurface
-                                .withValues(alpha: 0.62),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  FilledButton.icon(
-                    onPressed: controller.isSyncingHealth
-                        ? null
-                        : () async {
-                            final res = await controller.syncAppleHealth();
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text(res.message)),
-                              );
-                            }
-                          },
-                    icon: controller.isSyncingHealth
-                        ? const SizedBox(
-                            width: 15,
-                            height: 15,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(Icons.sync_rounded, size: 18),
-                    label: Text(
-                      controller.isHealthKitSupported
-                          ? 'Sincronizar Apple Salud'
-                          : 'Probar HealthKit (iOS)',
-                    ),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: TrivoColors.bodyPrimary,
-                      foregroundColor: Colors.white,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-
-        // Biometric metrics grid
-        GridView.count(
-          crossAxisCount: 2,
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 12,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          childAspectRatio: 1.48,
-          children: [
-            _BiometricCard(
-              icon: Icons.monitor_weight_outlined,
-              label: 'Peso',
-              value: latestWeightMetric?.weightKg != null
-                  ? '${latestWeightMetric!.weightKg!.toStringAsFixed(1)} kg'
-                  : '--',
-              caption: latestWeightMetric?.bodyFatPct != null
-                  ? 'Grasa ${latestWeightMetric!.bodyFatPct!.toStringAsFixed(1)}% · IMC ${latestWeightMetric.bmi?.toStringAsFixed(1) ?? '--'}'
-                  : 'Balanza Xiaomi / Zepp Life',
-            ),
-            _BiometricCard(
-              icon: Icons.directions_walk_rounded,
-              label: 'Pasos hoy',
-              value: todayMetric.steps > 0 ? '${todayMetric.steps}' : '--',
-              caption: 'Meta: ${controller.settings.dailyStepGoal} pasos',
-              progress: (todayMetric.steps / controller.settings.dailyStepGoal)
-                  .clamp(0.0, 1.0),
-            ),
-            _BiometricCard(
-              icon: Icons.local_fire_department_rounded,
-              label: 'Calorías quemadas',
-              value: todayMetric.caloriesBurned > 0
-                  ? '${todayMetric.caloriesBurned} kcal'
-                  : '--',
-              caption: 'Meta: ${controller.settings.dailyBurnGoal} kcal',
-              progress:
-                  (todayMetric.caloriesBurned / controller.settings.dailyBurnGoal)
-                      .clamp(0.0, 1.0),
-            ),
-            _BiometricCard(
-              icon: Icons.restaurant_rounded,
-              label: 'Calorías consumidas',
-              value: todayMetric.caloriesConsumed > 0
-                  ? '${todayMetric.caloriesConsumed} kcal'
-                  : '--',
-              caption: 'Sincronizado desde Fitia',
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-
-        // Workouts bar
-        ChromeCard(
+          accentColor:
+              goldUnlocked ? const Color(0xFFF5C542) : TrivoColors.bodyPrimary,
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
           child: Row(
             children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: TrivoColors.bodyPrimary.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(
-                  Icons.fitness_center_rounded,
-                  color: TrivoColors.bodyPrimary,
-                ),
+              TrivoGoldMedal(
+                unlocked: goldUnlocked,
+                progress: completed / 3.0,
+                size: 78,
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 16),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Entrenamientos de hoy',
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
+                      goldUnlocked
+                          ? '¡Medalla dorada desbloqueada!'
+                          : completed == 2
+                              ? '100% cumplido · Falta 1 para oro'
+                              : '$pct% · $completed de 3 parámetros',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: goldUnlocked
+                            ? const Color(0xFFD49B1A)
+                            : null,
                       ),
                     ),
+                    const SizedBox(height: 4),
                     Text(
-                      todayMetric.workoutsCount > 0
-                          ? '${todayMetric.workoutsCount} sesión(es) · ${todayMetric.workoutMinutes} min totales'
-                          : 'Sin sesiones registradas todavía hoy',
+                      '2 de 3 garantizan el 100% de Cuerpo. 3 de 3 desbloquean la medalla dorada.',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurface
-                            .withValues(alpha: 0.62),
+                            .withValues(alpha: 0.65),
                       ),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        _MiniStatusPill(label: 'Fitia', done: fitiaOk),
+                        _MiniStatusPill(label: 'Actividad', done: activityOk),
+                        _MiniStatusPill(label: 'Pasos', done: stepsOk),
+                      ],
                     ),
                   ],
                 ),
@@ -221,11 +127,12 @@ class BodyScreen extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 14),
 
-        // Nutrición · Fitia (Read-only integration card)
-        _FitiaNutritionCard(
-          metric: todayMetric,
+        // 2. PARAMETER 1: FITIA (Deficit ±10% range bar)
+        _FitiaPillarCard(
+          metric: today,
+          isOk: fitiaOk,
           onSyncFitia: () async {
             final res = await controller.syncFitiaNutrition();
             if (context.mounted) {
@@ -234,125 +141,209 @@ class BodyScreen extends StatelessWidget {
               );
             }
           },
+          onToggleManual: (val) => controller.setTodayFitiaOverride(val),
+          onEditValues: () => _openFitiaSheet(context, today),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 14),
 
-        // 7-day Steps & Weight Trend Card
+        // 3. PARAMETER 2: ACTIVIDAD (Huawei Health -> Apple Health)
+        _ActivityPillarCard(
+          metric: today,
+          isOk: activityOk,
+          onEditActivity: () => _openActivitySheet(context, today),
+        ),
+        const SizedBox(height: 14),
+
+        // 4. PARAMETER 3: PASOS DEL RELOJ (> 11,000 Huawei watch steps, NOT iPhone)
+        _WatchStepsPillarCard(
+          metric: today,
+          stepGoal: stepGoal,
+          preferredSource: controller.settings.preferredStepSource,
+          isOk: stepsOk,
+          onEditSteps: () => _openStepsSheet(context, today, stepGoal),
+        ),
+        const SizedBox(height: 14),
+
+        // 5. DIAGNOSTICS: Apple Health sources detected (to verify Huawei Health sharing)
         ChromeCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          child: Material(
+            color: Colors.transparent,
+            child: ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(bottom: 10),
+            leading: Icon(
+              Icons.sensors_rounded,
+              size: 20,
+              color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+            ),
+            title: Text(
+              'Fuentes detectadas en Apple Salud',
+              style: theme.textTheme.labelLarge?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            subtitle: Text(
+              'Filtro actual de reloj: "${controller.settings.preferredStepSource}"',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.58),
+              ),
+            ),
             children: [
-              Text(
-                'Actividad últimos 7 días',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
+              if (today.detectedSources.isEmpty)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Tocá "Sincronizar" arriba para detectar si Salud de Huawei comparte pasos y entrenamientos con Apple Salud.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color:
+                          theme.colorScheme.onSurface.withValues(alpha: 0.65),
+                    ),
+                  ),
+                )
+              else ...[
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Tocá la fuente que corresponde a tu reloj Huawei:',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color:
+                          theme.colorScheme.onSurface.withValues(alpha: 0.65),
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Pasos diarios respecto a tu objetivo (${controller.settings.dailyStepGoal})',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.58),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: today.detectedSources.map((src) {
+                      final selected = src.toLowerCase().contains(
+                            controller.settings.preferredStepSource
+                                .toLowerCase(),
+                          );
+                      return ChoiceChip(
+                        label: Text(src),
+                        selected: selected,
+                        onSelected: (_) =>
+                            controller.setPreferredStepSource(src),
+                      );
+                    }).toList(),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                height: 126,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: history.map((m) {
-                    final ratio = controller.settings.dailyStepGoal > 0
-                        ? (m.steps / controller.settings.dailyStepGoal)
-                            .clamp(0.06, 1.0)
-                        : 0.06;
-                    final isToday = m.dateKey == controller.todayKey;
-                    final dayNum = m.dateKey.split('-').last;
-                    return Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            if (m.weightKg != null)
-                              Text(
-                                m.weightKg!.toStringAsFixed(1),
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  fontSize: 10,
-                                  color: theme.colorScheme.onSurface
-                                      .withValues(alpha: 0.62),
-                                ),
-                              ),
-                            const SizedBox(height: 4),
-                            Expanded(
-                              child: Align(
-                                alignment: Alignment.bottomCenter,
-                                child: FractionallySizedBox(
-                                  heightFactor: m.steps > 0 ? ratio : 0.08,
-                                  child: Container(
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(8),
-                                      gradient: m.steps > 0
-                                          ? TrivoColors.bodyGradient
-                                          : null,
-                                      color: m.steps > 0
-                                          ? null
-                                          : theme.colorScheme.outline
-                                              .withValues(alpha: 0.25),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              dayNum,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                fontWeight: isToday
-                                    ? FontWeight.w800
-                                    : FontWeight.w500,
-                                color: isToday
-                                    ? TrivoColors.bodyPrimary
-                                    : theme.colorScheme.onSurface
-                                        .withValues(alpha: 0.6),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ),
+              ],
             ],
+          ),
           ),
         ),
       ],
     );
   }
 
-  Future<void> _openManualEntrySheet(
+  Future<void> _openFitiaSheet(
     BuildContext context,
     BodyDailyMetric current,
   ) async {
-    final weightCtrl = TextEditingController(
-      text: current.weightKg?.toStringAsFixed(1) ?? '',
-    );
-    final fatCtrl = TextEditingController(
-      text: current.bodyFatPct?.toStringAsFixed(1) ?? '',
-    );
-    final bmiCtrl = TextEditingController(
-      text: current.bmi?.toStringAsFixed(1) ?? '',
-    );
-    final stepsCtrl = TextEditingController(
-      text: current.steps > 0 ? '${current.steps}' : '',
-    );
-    final burnedCtrl = TextEditingController(
-      text: current.caloriesBurned > 0 ? '${current.caloriesBurned}' : '',
-    );
     final consumedCtrl = TextEditingController(
       text: current.caloriesConsumed > 0 ? '${current.caloriesConsumed}' : '',
     );
-    final workoutMinCtrl = TextEditingController(
+    final goalCtrl = TextEditingController(
+      text: current.caloriesGoal != null ? '${current.caloriesGoal}' : '',
+    );
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          4,
+          20,
+          MediaQuery.of(ctx).viewInsets.bottom + 24,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Fitia · Déficit calórico de hoy',
+              style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Se considera éxito cuando tus kcal consumidas quedan dentro del rango ±10% de tu meta.',
+              style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(ctx)
+                        .colorScheme
+                        .onSurface
+                        .withValues(alpha: 0.65),
+                  ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: consumedCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Kcal consumidas',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: goalCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Meta Fitia (kcal)',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: () async {
+                  final consumed =
+                      int.tryParse(consumedCtrl.text.trim()) ?? 0;
+                  final goal = int.tryParse(goalCtrl.text.trim());
+                  await controller.saveTodayFitiaCalories(
+                    consumed: consumed,
+                    goal: goal,
+                  );
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                },
+                style: FilledButton.styleFrom(
+                  backgroundColor: TrivoColors.bodyPrimary,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+                child: const Text(
+                  'Guardar',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openActivitySheet(
+    BuildContext context,
+    BodyDailyMetric current,
+  ) async {
+    final nameCtrl = TextEditingController(text: current.activityName ?? '');
+    final minCtrl = TextEditingController(
       text: current.workoutMinutes > 0 ? '${current.workoutMinutes}' : '',
     );
 
@@ -360,147 +351,64 @@ class BodyScreen extends StatelessWidget {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (ctx) {
-        return Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            4,
-            20,
-            MediaQuery.of(ctx).viewInsets.bottom + 24,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Registrar métricas de hoy',
-                  style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: weightCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        decoration: const InputDecoration(
-                          labelText: 'Peso (kg)',
-                          hintText: '75.8',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: fatCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        decoration: const InputDecoration(
-                          labelText: 'Grasa (%)',
-                          hintText: '17.2',
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: bmiCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        decoration: const InputDecoration(
-                          labelText: 'IMC',
-                          hintText: '24.4',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: stepsCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Pasos',
-                          hintText: '8500',
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: burnedCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Kcal quemadas',
-                          hintText: '480',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: consumedCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Kcal consumidas',
-                          hintText: '2100',
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: workoutMinCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Minutos de entrenamiento',
-                    hintText: '45',
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          4,
+          20,
+          MediaQuery.of(ctx).viewInsets.bottom + 24,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Registrar actividad de hoy',
+              style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w800,
                   ),
-                ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: nameCtrl,
+              autofocus: true,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'Actividad',
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: minCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Duración (minutos)',
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                if (current.isActivityCompleted)
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () async {
+                        await controller.saveTodayActivity(
+                          activityName: null,
+                          minutes: 0,
+                        );
+                        if (ctx.mounted) Navigator.of(ctx).pop();
+                      },
+                      child: const Text('Quitar'),
+                    ),
+                  ),
+                if (current.isActivityCompleted) const SizedBox(width: 10),
+                Expanded(
                   child: FilledButton(
                     onPressed: () async {
-                      final workoutMins =
-                          int.tryParse(workoutMinCtrl.text.trim()) ?? 0;
-                      await controller.saveManualBodyMetric(
-                        BodyDailyMetric(
-                          dateKey: controller.todayKey,
-                          weightKg: double.tryParse(
-                            weightCtrl.text.trim().replaceAll(',', '.'),
-                          ),
-                          bodyFatPct: double.tryParse(
-                            fatCtrl.text.trim().replaceAll(',', '.'),
-                          ),
-                          bmi: double.tryParse(
-                            bmiCtrl.text.trim().replaceAll(',', '.'),
-                          ),
-                          steps: int.tryParse(stepsCtrl.text.trim()) ?? 0,
-                          caloriesBurned:
-                              int.tryParse(burnedCtrl.text.trim()) ?? 0,
-                          caloriesConsumed:
-                              int.tryParse(consumedCtrl.text.trim()) ?? 0,
-                          workoutMinutes: workoutMins,
-                          workoutsCount: workoutMins > 0 ? 1 : 0,
-                          source: 'manual',
-                          updatedAt: controller.today,
-                        ),
+                      final mins = int.tryParse(minCtrl.text.trim()) ?? 0;
+                      await controller.saveTodayActivity(
+                        activityName: nameCtrl.text,
+                        minutes: mins,
                       );
                       if (ctx.mounted) Navigator.of(ctx).pop();
                     },
@@ -510,13 +418,344 @@ class BodyScreen extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(vertical: 14),
                     ),
                     child: const Text(
-                      'Guardar métricas',
+                      'Guardar',
                       style: TextStyle(fontWeight: FontWeight.w700),
                     ),
                   ),
                 ),
               ],
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openStepsSheet(
+    BuildContext context,
+    BodyDailyMetric current,
+    int stepGoal,
+  ) async {
+    final stepsCtrl = TextEditingController(
+      text: current.watchSteps > 0 ? '${current.watchSteps}' : '',
+    );
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          4,
+          20,
+          MediaQuery.of(ctx).viewInsets.bottom + 24,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Pasos del reloj Huawei hoy',
+              style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Meta diaria: superar $stepGoal pasos registrados por el reloj (sin contar los del iPhone).',
+              style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(ctx)
+                        .colorScheme
+                        .onSurface
+                        .withValues(alpha: 0.65),
+                  ),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: stepsCtrl,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Pasos del reloj',
+              ),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: () async {
+                  final steps = int.tryParse(stepsCtrl.text.trim()) ?? 0;
+                  await controller.saveTodayWatchSteps(steps);
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                },
+                style: FilledButton.styleFrom(
+                  backgroundColor: TrivoColors.bodyPrimary,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+                child: const Text(
+                  'Guardar pasos',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MiniStatusPill extends StatelessWidget {
+  const _MiniStatusPill({required this.label, required this.done});
+
+  final String label;
+  final bool done;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = done ? TrivoColors.spiritPrimary : TrivoColors.bodyPrimary;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: done ? 0.16 : 0.10),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: done ? 0.5 : 0.25)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            done ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
+            size: 13,
+            color: color,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FitiaPillarCard extends StatelessWidget {
+  const _FitiaPillarCard({
+    required this.metric,
+    required this.isOk,
+    required this.onSyncFitia,
+    required this.onToggleManual,
+    required this.onEditValues,
+  });
+
+  final BodyDailyMetric metric;
+  final bool isOk;
+  final VoidCallback onSyncFitia;
+  final ValueChanged<bool?> onToggleManual;
+  final VoidCallback onEditValues;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final goal = metric.caloriesGoal;
+    final minG = metric.caloriesMinGoal;
+    final maxG = metric.caloriesMaxGoal;
+    final consumed = metric.caloriesConsumed;
+    final hasRange = goal != null && minG != null && maxG != null && goal > 0;
+    final outOfRange =
+        hasRange && consumed > 0 && (consumed < minG || consumed > maxG);
+    final barColor = isOk
+        ? TrivoColors.spiritPrimary
+        : (outOfRange ? const Color(0xFFF59E0B) : TrivoColors.bodyPrimary);
+
+    return ChromeCard(
+      accentColor: isOk ? TrivoColors.spiritPrimary : TrivoColors.bodyPrimary,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _PillarStatusIcon(done: isOk),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '1. Fitia · Déficit calórico',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      isOk
+                          ? 'Cumplido · Dentro del rango objetivo'
+                          : outOfRange
+                              ? 'Fuera del rango ±10% de tu plan'
+                              : 'Pendiente de registro o sincronización',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: barColor,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Sincronizar Fitia',
+                onPressed: onSyncFitia,
+                icon: const Icon(Icons.sync_rounded, size: 19),
+              ),
+              IconButton(
+                tooltip: 'Editar calorías',
+                onPressed: onEditValues,
+                icon: const Icon(Icons.edit_outlined, size: 19),
+              ),
+            ],
+          ),
+          if (hasRange) ...[
+            const SizedBox(height: 14),
+            Center(
+              child: Text(
+                '$consumed / $goal kcal',
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.3,
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            _FitiaRangeBar(
+              consumed: consumed,
+              minGoal: minG,
+              maxGoal: maxG,
+              goal: goal,
+              barColor: barColor,
+            ),
+            const SizedBox(height: 4),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Mín: $minG',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.58),
+                  ),
+                ),
+                Text(
+                  'Máx: $maxG',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.58),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            children: [
+              ChoiceChip(
+                label: const Text('Dentro del rango'),
+                selected: metric.fitiaSuccessOverride == true,
+                selectedColor:
+                    TrivoColors.spiritPrimary.withValues(alpha: 0.2),
+                onSelected: (v) => onToggleManual(v ? true : null),
+              ),
+              ChoiceChip(
+                label: const Text('Fuera del rango'),
+                selected: metric.fitiaSuccessOverride == false,
+                selectedColor: const Color(0xFFF59E0B).withValues(alpha: 0.2),
+                onSelected: (v) => onToggleManual(v ? false : null),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Horizontal range bar modeled directly on Fitia's deficit display,
+/// with vertical markers at -10% (min) and +10% (max).
+class _FitiaRangeBar extends StatelessWidget {
+  const _FitiaRangeBar({
+    required this.consumed,
+    required this.minGoal,
+    required this.maxGoal,
+    required this.goal,
+    required this.barColor,
+  });
+
+  final int consumed;
+  final int minGoal;
+  final int maxGoal;
+  final int goal;
+  final Color barColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final maxScale = goal * 1.35;
+    final fillRatio = (consumed / maxScale).clamp(0.0, 1.0);
+    final minPos = (minGoal / maxScale).clamp(0.05, 0.90);
+    final maxPos = (maxGoal / maxScale).clamp(0.10, 0.95);
+    final trackColor =
+        Theme.of(context).colorScheme.outline.withValues(alpha: 0.26);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final w = constraints.maxWidth;
+        return SizedBox(
+          height: 22,
+          child: Stack(
+            alignment: Alignment.centerLeft,
+            children: [
+              Container(
+                height: 8,
+                width: w,
+                decoration: BoxDecoration(
+                  color: trackColor,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+              Container(
+                height: 8,
+                width: w * fillRatio,
+                decoration: BoxDecoration(
+                  color: barColor,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+              Positioned(
+                left: w * minPos - 1.5,
+                child: Container(
+                  width: 3,
+                  height: 18,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFE5A0),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: w * maxPos - 1.5,
+                child: Container(
+                  width: 3,
+                  height: 18,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFE5A0),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+            ],
           ),
         );
       },
@@ -524,238 +763,143 @@ class BodyScreen extends StatelessWidget {
   }
 }
 
-class _BiometricCard extends StatelessWidget {
-  const _BiometricCard({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.caption,
-    this.progress,
-  });
-
-  final IconData icon;
-  final String label;
-  final String value;
-  final String caption;
-  final double? progress;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return ChromeCard(
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 17, color: TrivoColors.bodyPrimary),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const Spacer(),
-          Text(
-            value,
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.4,
-            ),
-          ),
-          if (progress != null) ...[
-            const SizedBox(height: 6),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(999),
-              child: LinearProgressIndicator(
-                value: progress,
-                minHeight: 5,
-                backgroundColor:
-                    TrivoColors.bodyPrimary.withValues(alpha: 0.14),
-                valueColor:
-                    const AlwaysStoppedAnimation<Color>(TrivoColors.bodyPrimary),
-              ),
-            ),
-          ],
-          const SizedBox(height: 4),
-          Text(
-            caption,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: theme.colorScheme.onSurface.withValues(alpha: 0.56),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _FitiaNutritionCard extends StatelessWidget {
-  const _FitiaNutritionCard({
+class _ActivityPillarCard extends StatelessWidget {
+  const _ActivityPillarCard({
     required this.metric,
-    required this.onSyncFitia,
+    required this.isOk,
+    required this.onEditActivity,
   });
 
   final BodyDailyMetric metric;
-  final VoidCallback onSyncFitia;
+  final bool isOk;
+  final VoidCallback onEditActivity;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final goal = metric.caloriesGoal;
-    final consumed = metric.caloriesConsumed;
-    final remaining = metric.caloriesRemaining;
-    final isOver = remaining != null && remaining < 0;
-    final kcalRatio =
-        (goal != null && goal > 0) ? (consumed / goal).clamp(0.0, 1.0) : 0.0;
+    final color = isOk ? TrivoColors.spiritPrimary : TrivoColors.bodyPrimary;
+    return ChromeCard(
+      accentColor: color,
+      onTap: onEditActivity,
+      child: Row(
+        children: [
+          _PillarStatusIcon(done: isOk),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '2. Actividad · Salud de Huawei',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  isOk
+                      ? [
+                          metric.activityName ?? 'Actividad registrada',
+                          if (metric.workoutMinutes > 0)
+                            '${metric.workoutMinutes} min',
+                          if (metric.activitySource != null)
+                            '(${metric.activitySource})',
+                        ].join(' · ')
+                      : 'Sin actividad registrada hoy en Apple Salud / Huawei.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: isOk
+                        ? TrivoColors.spiritPrimary
+                        : theme.colorScheme.onSurface.withValues(alpha: 0.62),
+                    fontWeight: isOk ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Icon(Icons.edit_outlined, size: 19),
+        ],
+      ),
+    );
+  }
+}
+
+class _WatchStepsPillarCard extends StatelessWidget {
+  const _WatchStepsPillarCard({
+    required this.metric,
+    required this.stepGoal,
+    required this.preferredSource,
+    required this.isOk,
+    required this.onEditSteps,
+  });
+
+  final BodyDailyMetric metric;
+  final int stepGoal;
+  final String preferredSource;
+  final bool isOk;
+  final VoidCallback onEditSteps;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = isOk ? TrivoColors.spiritPrimary : TrivoColors.bodyPrimary;
+    final ratio =
+        stepGoal > 0 ? (metric.watchSteps / stepGoal).clamp(0.0, 1.0) : 0.0;
 
     return ChromeCard(
-      accentColor: TrivoColors.bodyPrimary,
+      accentColor: color,
+      onTap: onEditSteps,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const PillarBadge(
-                label: 'Nutrición · Fitia',
-                color: TrivoColors.bodyPrimary,
-                icon: Icons.pie_chart_outline_rounded,
-              ),
-              const Spacer(),
-              TextButton.icon(
-                onPressed: onSyncFitia,
-                icon: const Icon(Icons.sync_rounded, size: 16),
-                label: const Text('Fitia'),
-                style: TextButton.styleFrom(
-                  foregroundColor: TrivoColors.bodyPrimary,
-                  visualDensity: VisualDensity.compact,
+              _PillarStatusIcon(done: isOk),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '3. Pasos del reloj (> $stepGoal)',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      '${metric.watchSteps} pasos'
+                      '${metric.watchStepSource != null ? ' · ${metric.watchStepSource}' : ' · Esperando fuente "$preferredSource"'}',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: isOk
+                            ? TrivoColors.spiritPrimary
+                            : theme.colorScheme.onSurface
+                                .withValues(alpha: 0.62),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                 ),
               ),
+              const Icon(Icons.edit_outlined, size: 19),
             ],
           ),
           const SizedBox(height: 10),
-          if (!metric.hasNutritionData)
-            Text(
-              'Cargá tus comidas en Fitia como siempre y sincronizá acá para ver tus calorías disponibles y macros del día.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
-              ),
-            )
-          else ...[
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        goal != null
-                            ? '$consumed / $goal kcal'
-                            : '$consumed kcal consumidas',
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.3,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Registrado en Fitia (solo lectura)',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.onSurface
-                              .withValues(alpha: 0.56),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (remaining != null)
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: (isOver
-                              ? Colors.orange
-                              : TrivoColors.spiritPrimary)
-                          .withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      isOver
-                          ? '+${remaining.abs()} kcal exceso'
-                          : '$remaining kcal disp.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: isOver
-                            ? Colors.orange
-                            : TrivoColors.spiritPrimary,
-                      ),
-                    ),
-                  ),
-              ],
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              value: ratio,
+              minHeight: 7,
+              backgroundColor: color.withValues(alpha: 0.14),
+              valueColor: AlwaysStoppedAnimation<Color>(color),
             ),
-            if (goal != null && goal > 0) ...[
-              const SizedBox(height: 10),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(999),
-                child: LinearProgressIndicator(
-                  value: kcalRatio,
-                  minHeight: 8,
-                  backgroundColor:
-                      TrivoColors.bodyPrimary.withValues(alpha: 0.14),
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    isOver ? Colors.orange : TrivoColors.bodyPrimary,
-                  ),
-                ),
+          ),
+          if (metric.steps > 0 && metric.steps != metric.watchSteps) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Apple Salud total (incluye iPhone, no cuenta para la meta): ${metric.steps} pasos',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.50),
               ),
-            ],
-            if (metric.proteinG != null ||
-                metric.carbsG != null ||
-                metric.fatG != null) ...[
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: _MacroColumn(
-                      label: 'Proteína',
-                      value: metric.proteinG,
-                      goal: metric.proteinGoalG,
-                      color: TrivoColors.bodyPrimary,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _MacroColumn(
-                      label: 'Carbos',
-                      value: metric.carbsG,
-                      goal: metric.carbsGoalG,
-                      color: TrivoColors.mindPrimary,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _MacroColumn(
-                      label: 'Grasas',
-                      value: metric.fatG,
-                      goal: metric.fatGoalG,
-                      color: TrivoColors.spiritPrimary,
-                    ),
-                  ),
-                ],
-              ),
-            ],
+            ),
           ],
         ],
       ),
@@ -763,54 +907,29 @@ class _FitiaNutritionCard extends StatelessWidget {
   }
 }
 
-class _MacroColumn extends StatelessWidget {
-  const _MacroColumn({
-    required this.label,
-    required this.value,
-    required this.goal,
-    required this.color,
-  });
+class _PillarStatusIcon extends StatelessWidget {
+  const _PillarStatusIcon({required this.done});
 
-  final String label;
-  final double? value;
-  final double? goal;
-  final Color color;
+  final bool done;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final v = value ?? 0;
-    final ratio = (goal != null && goal! > 0) ? (v / goal!).clamp(0.0, 1.0) : 0.0;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.62),
-            fontWeight: FontWeight.w600,
-          ),
+    final color = done ? TrivoColors.spiritPrimary : TrivoColors.bodyPrimary;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      width: 28,
+      height: 28,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: done ? color : Colors.transparent,
+        border: Border.all(
+          color: done ? color : Theme.of(context).colorScheme.outline,
+          width: 1.8,
         ),
-        const SizedBox(height: 3),
-        Text(
-          goal != null
-              ? '${v.round()}/${goal!.round()}g'
-              : '${v.round()}g',
-          style: theme.textTheme.labelLarge?.copyWith(
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: 5),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(999),
-          child: LinearProgressIndicator(
-            value: ratio,
-            minHeight: 5,
-            backgroundColor: color.withValues(alpha: 0.14),
-            valueColor: AlwaysStoppedAnimation<Color>(color),
-          ),
-        ),
-      ],
+      ),
+      child: done
+          ? const Icon(Icons.check_rounded, size: 18, color: Colors.white)
+          : null,
     );
   }
 }

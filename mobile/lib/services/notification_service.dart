@@ -15,18 +15,33 @@ class NotificationService {
 
   static const int _mindIdBase = 1000;
   static const int _spiritIdBase = 2000;
+  static const int _silverMedalId = 3001;
+  static const int _goldMedalId = 3002;
   static const int _maxSlotsPerPillar = 12;
 
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
   bool _initialized = false;
+  void Function(bool isGold, String dateKey)? _onMedalTap;
 
   bool get isSupported =>
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.iOS ||
           defaultTargetPlatform == TargetPlatform.macOS);
 
-  Future<void> initialize() async {
+  void _handlePayload(String? payload) {
+    if (payload == null || !payload.startsWith('medal:')) return;
+    final parts = payload.split(':');
+    if (parts.length < 3) return;
+    final isGold = parts[1] == 'gold';
+    final dateKey = parts[2];
+    _onMedalTap?.call(isGold, dateKey);
+  }
+
+  Future<void> initialize({
+    void Function(bool isGold, String dateKey)? onMedalTap,
+  }) async {
+    if (onMedalTap != null) _onMedalTap = onMedalTap;
     if (_initialized || !isSupported) return;
     try {
       tz_data.initializeTimeZones();
@@ -40,10 +55,52 @@ class NotificationService {
           iOS: darwinSettings,
           macOS: darwinSettings,
         ),
+        onDidReceiveNotificationResponse: (response) {
+          _handlePayload(response.payload);
+        },
       );
       _initialized = true;
+
+      // Handle cold-start tap from a medal notification.
+      final launchDetails = await _plugin.getNotificationAppLaunchDetails();
+      if (launchDetails?.didNotificationLaunchApp == true) {
+        _handlePayload(launchDetails?.notificationResponse?.payload);
+      }
     } catch (_) {
       // Safe no-op in headless/test environments.
+    }
+  }
+
+  /// Displays a local notification for earning a Silver (2/3) or Gold (3/3) medal.
+  /// Tapping the notification opens the celebration animation inside Trivo.
+  Future<void> showMedalNotification({
+    required bool isGold,
+    required String dateKey,
+  }) async {
+    if (!isSupported) return;
+    await initialize();
+    if (!_initialized) return;
+    try {
+      const details = NotificationDetails(
+        iOS: DarwinNotificationDetails(
+          presentAlert: true,
+          presentBanner: true,
+          presentSound: true,
+        ),
+      );
+      await _plugin.show(
+        id: isGold ? _goldMedalId : _silverMedalId,
+        title: isGold
+            ? '¡Medalla dorada desbloqueada!'
+            : '¡Medalla plateada obtenida!',
+        body: isGold
+            ? 'Completaste 3 de 3 parámetros en Cuerpo hoy. Tocá para ver tu medalla.'
+            : 'Alcanzaste el 100% en Cuerpo (2 de 3) hoy. Tocá para ver tu medalla.',
+        notificationDetails: details,
+        payload: 'medal:${isGold ? 'gold' : 'silver'}:$dateKey',
+      );
+    } catch (_) {
+      // Ignore if platform channel isn't available or permissions denied.
     }
   }
 

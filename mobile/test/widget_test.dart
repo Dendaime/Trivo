@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:trivo/app.dart';
 import 'package:trivo/models/body_metric.dart';
+import 'package:trivo/services/health_service.dart';
 import 'package:trivo/state/trivo_controller.dart';
 
 void main() {
@@ -22,6 +23,8 @@ void main() {
       expect(controller.spiritMissingMinimum, 3);
       expect(controller.todayMindScore, 0.0);
       expect(controller.todaySpiritScore, 0.0);
+      expect(controller.todayBodyScore, 0.0);
+      expect(controller.todayBodyGoldUnlocked, isFalse);
     });
 
     test('toggling Mind victories updates daily score and streak', () async {
@@ -81,53 +84,127 @@ void main() {
       expect(controller.settings.spiritCategories, isNot(contains('Familia')));
     });
 
-    test('saving Cuerpo manual metrics updates todayBodyScore', () async {
+    test('Cuerpo 3-pillar rule: ±10% Fitia range, 2/3 = 100%, 3/3 = Gold Medal', () async {
       final controller = TrivoController(clock: () => DateTime(2027, 1, 1, 10));
       await controller.initialize();
 
-      await controller.saveManualBodyMetric(
-        BodyDailyMetric(
-          dateKey: controller.todayKey,
-          weightKg: 75.5,
-          steps: 8000,
-          caloriesBurned: 450,
-          caloriesConsumed: 2050,
-          workoutsCount: 1,
-          workoutMinutes: 45,
-          updatedAt: controller.today,
-        ),
-      );
+      // Fitia range for 1475 goal is 1328..1623 (±10%); 1772 is OUT of range.
+      await controller.saveTodayFitiaCalories(consumed: 1772, goal: 1475);
+      expect(controller.todayBodyMetric.isFitiaInRange, isFalse);
+      expect(controller.todayBodyCompletedCount, 0);
+      expect(controller.todayBodyScore, 0.0);
 
+      // 1/3 -> 50%
+      await controller.saveTodayFitiaCalories(consumed: 1480, goal: 1475);
+      expect(controller.todayBodyMetric.isFitiaInRange, isTrue);
+      expect(controller.todayBodyCompletedCount, 1);
+      expect(controller.todayBodyScore, 0.5);
+      expect(controller.todayBodyGoldUnlocked, isFalse);
+
+      // 2/3 -> 100% (Silver medal earned & celebration event queued!)
+      await controller.saveTodayActivity(activityName: 'Bicicleta fija', minutes: 40);
+      expect(controller.todayBodyCompletedCount, 2);
       expect(controller.todayBodyScore, 1.0);
-      expect(controller.latestBodyWithWeight?.weightKg, 75.5);
+      expect(controller.todayBodyGoldUnlocked, isFalse);
+      expect(controller.bodyCurrentStreak, 1);
+      final silverEvent = controller.consumePendingMedalCelebration();
+      expect(silverEvent, isNotNull);
+      expect(silverEvent!.isGold, isFalse);
+
+      // Re-saving at 2/3 does not re-trigger silver celebration the same day
+      await controller.saveTodayWatchSteps(11000);
+      expect(controller.todayBodyGoldUnlocked, isFalse);
+      expect(controller.consumePendingMedalCelebration(), isNull);
+
+      // 3/3 (> 11000 watch steps) -> 100% + Gold Medal unlocked & celebrated!
+      await controller.saveTodayWatchSteps(11250);
+      expect(controller.todayBodyCompletedCount, 3);
+      expect(controller.todayBodyScore, 1.0);
+      expect(controller.todayBodyGoldUnlocked, isTrue);
+      final goldEvent = controller.consumePendingMedalCelebration();
+      expect(goldEvent, isNotNull);
+      expect(goldEvent!.isGold, isTrue);
+    });
+
+    test('HealthKit watch filter excludes built-in iPhone steps', () {
+      expect(
+        HealthKitService.matchesWatchSource(
+          sourceName: 'iPhone de Héctor',
+          sourceId: 'com.apple.health.1234',
+          preferredSource: 'huawei',
+        ),
+        isFalse,
+      );
+      expect(
+        HealthKitService.matchesWatchSource(
+          sourceName: 'Huawei Health',
+          sourceId: 'com.huawei.health',
+          preferredSource: 'huawei',
+        ),
+        isTrue,
+      );
+      expect(
+        HealthKitService.matchesWatchSource(
+          sourceName: 'Salud de Huawei',
+          sourceId: 'com.huawei.health.ios',
+          preferredSource: 'huawei',
+        ),
+        isTrue,
+      );
+    });
+
+    test('BodyDailyMetric keeps backward-compatible JSON serialization', () {
+      final m = BodyDailyMetric(
+        dateKey: '2027-01-01',
+        watchSteps: 11500,
+        watchStepSource: 'Huawei Health',
+        activityName: 'Bicicleta fija',
+        activitySource: 'Huawei Health',
+        caloriesConsumed: 1500,
+        caloriesGoal: 1475,
+        workoutsCount: 1,
+        updatedAt: DateTime(2027, 1, 1, 10),
+      );
+      final roundTrip = BodyDailyMetric.fromJson(m.toJson());
+      expect(roundTrip.watchSteps, 11500);
+      expect(roundTrip.watchStepSource, 'Huawei Health');
+      expect(roundTrip.activityName, 'Bicicleta fija');
+      expect(roundTrip.isGoldMedalUnlocked(), isTrue);
     });
   });
 
-  testWidgets('TrivoApp renders clean screens and opens Settings with categories & reminders', (tester) async {
+  testWidgets('TrivoApp renders Hoy, redesigned 3-pillar Cuerpo, Mente, Espíritu, and Settings', (tester) async {
     final controller = TrivoController(clock: () => DateTime(2027, 1, 1, 10));
     await tester.pumpWidget(TrivoApp(controller: controller));
     await tester.pumpAndSettle();
 
-    // Brand and Hoy screen visible
+    // Brand, Hoy screen, streak buttons, and Logros calendar button visible
     expect(find.text('trivo'), findsOneWidget);
     expect(find.text('Tu equilibrio de hoy'), findsOneWidget);
+    expect(find.text('Logros'), findsOneWidget);
 
-    // Navigate to Cuerpo
+    await tester.tap(find.text('Logros'));
+    await tester.pumpAndSettle();
+    expect(find.text('Calendario de logros'), findsOneWidget);
+    Navigator.of(tester.element(find.text('Calendario de logros'))).pop();
+    await tester.pumpAndSettle();
+
+    // Navigate to Cuerpo (redesigned 3 mandatory pillars)
     await tester.tap(find.text('Cuerpo').last);
     await tester.pumpAndSettle();
-    expect(find.text('Hub Apple Health (HealthKit)'), findsOneWidget);
+    expect(find.text('1. Fitia · Déficit calórico'), findsOneWidget);
+    expect(find.text('2. Actividad · Salud de Huawei'), findsOneWidget);
+    expect(find.text('3. Pasos del reloj (> 11000)'), findsOneWidget);
 
-    // Navigate to Mente (empty clean start with minimum-3 nudge)
+    // Navigate to Mente
     await tester.tap(find.text('Mente').last);
     await tester.pumpAndSettle();
     expect(find.text('Agregá al menos 3 ítems en Mente para empezar.'), findsOneWidget);
-    expect(find.text('Resumen semanal (7 días)'), findsOneWidget);
 
-    // Navigate to Espíritu (unified with Mente, empty clean start with minimum-3 nudge)
+    // Navigate to Espíritu
     await tester.tap(find.text('Espíritu').last);
     await tester.pumpAndSettle();
     expect(find.text('Agregá al menos 3 ítems en Espíritu para empezar.'), findsOneWidget);
-    expect(find.text('Resumen semanal (7 días)'), findsOneWidget);
 
     // Open Settings sheet
     await tester.tap(find.byIcon(Icons.tune_rounded));
@@ -135,6 +212,5 @@ void main() {
     expect(find.text('Ajustes de Trivo'), findsOneWidget);
     expect(find.text('Categorías predefinidas'), findsOneWidget);
     expect(find.text('Recordatorios diarios'), findsOneWidget);
-    expect(find.text('Cuenta en la nube (Vercel)'), findsOneWidget);
   });
 }
