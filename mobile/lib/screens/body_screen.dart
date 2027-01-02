@@ -35,8 +35,17 @@ class BodyScreen extends StatelessWidget {
     return RefreshIndicator(
       color: TrivoColors.bodyPrimary,
       onRefresh: () async {
-        await controller.syncAppleHealth();
-        await controller.syncFitiaNutrition();
+        final healthRes = await controller.syncAppleHealth();
+        final fitiaRes = await controller.syncFitiaNutrition();
+        if (context.mounted) {
+          final steps = controller.todayBodyMetric.watchSteps;
+          final msg = healthRes.success
+              ? 'Apple Salud: $steps pasos reloj · ${fitiaRes.success ? "Fitia actualizado" : fitiaRes.message}'
+              : healthRes.message;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(msg)),
+          );
+        }
       },
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),

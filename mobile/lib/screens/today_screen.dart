@@ -3,6 +3,7 @@ import '../state/trivo_controller.dart';
 import '../theme/trivo_theme.dart';
 import '../widgets/achievement_calendar_sheet.dart';
 import '../widgets/chrome_card.dart';
+import '../widgets/day_navigator_bar.dart';
 import '../widgets/trivo_asterisk_gauge.dart';
 import '../widgets/trivo_gold_medal.dart';
 
@@ -17,66 +18,44 @@ class TodayScreen extends StatelessWidget {
   final TrivoController controller;
   final ValueChanged<int> onNavigateTab;
 
-  String _spanishTodayHeader(DateTime dt) {
-    const weekdays = [
-      'Lunes',
-      'Martes',
-      'Miércoles',
-      'Jueves',
-      'Viernes',
-      'Sábado',
-      'Domingo',
-    ];
-    const months = [
-      'ene',
-      'feb',
-      'mar',
-      'abr',
-      'may',
-      'jun',
-      'jul',
-      'ago',
-      'sep',
-      'oct',
-      'nov',
-      'dic',
-    ];
-    return '${weekdays[dt.weekday - 1]} ${dt.day} ${months[dt.month - 1]}';
+  String _headingForSelectedDate() {
+    if (controller.isSelectedDateToday) return 'Tu equilibrio de hoy';
+    final d = controller.selectedDate;
+    final t = DateTime(
+      controller.today.year,
+      controller.today.month,
+      controller.today.day,
+    );
+    final diff = d.difference(t).inDays;
+    if (diff == -1) return 'Tu equilibrio de ayer';
+    if (diff == 1) return 'Plan de mañana';
+    if (diff < 0) return 'Resumen del día';
+    return 'Planificación del día';
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final bodyToday = controller.todayBodyMetric;
+    final selectedKey = controller.selectedDateKey;
+    final bodyMetric = controller.selectedBodyMetric;
     final activeMind = controller.activeMindGoals;
     final activeSpirit = controller.activeSpiritItems;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
       children: [
-        // Date & daily closure subtitle
+        DayNavigatorBar(controller: controller),
+        const SizedBox(height: 12),
+        // Heading & streak pill
         Row(
           children: [
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _spanishTodayHeader(controller.today),
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: theme.colorScheme.onSurface.withValues(alpha: 0.62),
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Tu equilibrio de hoy',
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.4,
-                    ),
-                  ),
-                ],
+              child: Text(
+                _headingForSelectedDate(),
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.4,
+                ),
               ),
             ),
             if (controller.mindCurrentStreak > 0)
@@ -111,7 +90,7 @@ class TodayScreen extends StatelessWidget {
               ),
           ],
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 14),
 
         // Hero Card: Trivo 3-Pillar Asterisk Balance Gauge
         ChromeCard(
@@ -119,10 +98,10 @@ class TodayScreen extends StatelessWidget {
           child: Row(
             children: [
               TrivoAsteriskGauge(
-                bodyScore: controller.todayBodyScore,
-                mindScore: controller.todayMindScore,
-                spiritScore: controller.todaySpiritScore,
-                goldMedalUnlocked: controller.todayGoldMedalUnlocked,
+                bodyScore: controller.selectedBodyScore,
+                mindScore: controller.selectedMindScore,
+                spiritScore: controller.selectedSpiritScore,
+                goldMedalUnlocked: controller.selectedGoldMedalUnlocked,
                 size: 152,
               ),
               const SizedBox(width: 16),
@@ -132,29 +111,30 @@ class TodayScreen extends StatelessWidget {
                   children: [
                     _MiniPillarBar(
                       label: 'Cuerpo',
-                      score: controller.todayBodyScore,
-                      color: controller.todayGoldMedalUnlocked
+                      score: controller.selectedBodyScore,
+                      color: controller.selectedGoldMedalUnlocked
                           ? const Color(0xFFD49B1A)
                           : TrivoColors.bodyPrimary,
-                      detail: '${controller.todayBodyCompletedCount}/3 parámetros',
+                      detail:
+                          '${controller.selectedBodyCompletedCount}/3 parámetros',
                       onTap: () => onNavigateTab(1),
                     ),
                     const SizedBox(height: 12),
                     _MiniPillarBar(
                       label: 'Mente',
-                      score: controller.todayMindScore,
+                      score: controller.selectedMindScore,
                       color: TrivoColors.mindPrimary,
                       detail:
-                          '${controller.todayMindCompletedCount}/${activeMind.length} metas',
+                          '${controller.selectedMindCompletedCount}/${activeMind.length} metas',
                       onTap: () => onNavigateTab(2),
                     ),
                     const SizedBox(height: 12),
                     _MiniPillarBar(
                       label: 'Espíritu',
-                      score: controller.todaySpiritScore,
+                      score: controller.selectedSpiritScore,
                       color: TrivoColors.spiritPrimary,
                       detail:
-                          '${controller.todaySpiritCompletedCount}/${activeSpirit.length} metas',
+                          '${controller.selectedSpiritCompletedCount}/${activeSpirit.length} metas',
                       onTap: () => onNavigateTab(3),
                     ),
                   ],
@@ -172,7 +152,7 @@ class TodayScreen extends StatelessWidget {
               child: _StreakChipButton(
                 label: 'Cuerpo',
                 days: controller.bodyCurrentStreak,
-                color: controller.todayBodyGoldUnlocked
+                color: controller.selectedBodyGoldUnlocked
                     ? const Color(0xFFD49B1A)
                     : TrivoColors.bodyPrimary,
                 icon: Icons.favorite_rounded,
@@ -247,7 +227,7 @@ class TodayScreen extends StatelessWidget {
 
         // 1. CUERPO QUICK CARD (3 daily parameters + gold medal indicator)
         ChromeCard(
-          accentColor: controller.todayBodyGoldUnlocked
+          accentColor: controller.selectedBodyGoldUnlocked
               ? const Color(0xFFF5C542)
               : TrivoColors.bodyPrimary,
           onTap: () => onNavigateTab(1),
@@ -263,8 +243,8 @@ class TodayScreen extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                   TrivoGoldMedal(
-                    unlocked: controller.todayBodyGoldUnlocked,
-                    progress: controller.todayBodyCompletedCount / 3.0,
+                    unlocked: controller.selectedBodyGoldUnlocked,
+                    progress: controller.selectedBodyCompletedCount / 3.0,
                     size: 26,
                   ),
                   const Spacer(),
@@ -300,20 +280,20 @@ class TodayScreen extends StatelessWidget {
                   Expanded(
                     child: _QuickStatTile(
                       label: 'Fitia',
-                      value: bodyToday.isFitiaInRange ? 'OK' : '--',
+                      value: bodyMetric.isFitiaInRange ? 'OK' : '--',
                     ),
                   ),
                   Expanded(
                     child: _QuickStatTile(
                       label: 'Actividad',
-                      value: bodyToday.isActivityCompleted ? 'OK' : '--',
+                      value: bodyMetric.isActivityCompleted ? 'OK' : '--',
                     ),
                   ),
                   Expanded(
                     child: _QuickStatTile(
                       label: 'Pasos reloj',
-                      value: bodyToday.watchSteps > 0
-                          ? '${bodyToday.watchSteps}'
+                      value: bodyMetric.watchSteps > 0
+                          ? '${bodyMetric.watchSteps}'
                           : '--',
                     ),
                   ),
@@ -332,8 +312,10 @@ class TodayScreen extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  const PillarBadge(
-                    label: 'Mente · Metas de hoy',
+                  PillarBadge(
+                    label: controller.isSelectedDateToday
+                        ? 'Mente · Metas de hoy'
+                        : 'Mente · Metas del día',
                     color: TrivoColors.mindPrimary,
                     icon: Icons.bolt_rounded,
                   ),
@@ -361,13 +343,15 @@ class TodayScreen extends StatelessWidget {
                 )
               else ...[
                 ...activeMind.take(5).map((goal) {
-                  final done = controller.isGoalCompletedToday(goal.id);
+                  final done =
+                      controller.isGoalCompletedOn(goal.id, selectedKey);
                   return _QuickGoalRow(
                     title: goal.title,
                     category: goal.category,
                     done: done,
                     accentColor: TrivoColors.mindPrimary,
-                    onTap: () => controller.toggleMindGoalToday(goal.id),
+                    onTap: () =>
+                        controller.toggleMindGoalOn(goal.id, selectedKey),
                   );
                 }),
                 if (controller.mindMissingMinimum > 0)
@@ -395,8 +379,10 @@ class TodayScreen extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  const PillarBadge(
-                    label: 'Espíritu · Metas de hoy',
+                  PillarBadge(
+                    label: controller.isSelectedDateToday
+                        ? 'Espíritu · Metas de hoy'
+                        : 'Espíritu · Metas del día',
                     color: TrivoColors.spiritPrimary,
                     icon: Icons.auto_awesome_rounded,
                   ),
@@ -424,13 +410,15 @@ class TodayScreen extends StatelessWidget {
                 )
               else ...[
                 ...activeSpirit.take(5).map((item) {
-                  final done = controller.isSpiritCompletedToday(item.id);
+                  final done =
+                      controller.isSpiritCompletedOn(item.id, selectedKey);
                   return _QuickGoalRow(
                     title: item.title,
                     category: item.category,
                     done: done,
                     accentColor: TrivoColors.spiritPrimary,
-                    onTap: () => controller.toggleSpiritItemToday(item.id),
+                    onTap: () =>
+                        controller.toggleSpiritItemOn(item.id, selectedKey),
                   );
                 }),
                 if (controller.spiritMissingMinimum > 0)

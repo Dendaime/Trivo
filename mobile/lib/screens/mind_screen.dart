@@ -4,6 +4,7 @@ import '../state/trivo_controller.dart';
 import '../theme/trivo_theme.dart';
 import '../widgets/category_selector_bar.dart';
 import '../widgets/chrome_card.dart';
+import '../widgets/day_navigator_bar.dart';
 
 /// Mente (Mind - Blue/Cyan) screen focused on daily concrete victories
 /// (minimum 3 recommended), streak tracking, and 7-day weekly fulfillment.
@@ -15,18 +16,26 @@ class MindScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final selectedKey = controller.selectedDateKey;
     final goals = controller.activeMindGoals;
-    final completedToday = controller.todayMindCompletedCount;
+    final completedCount = controller.selectedMindCompletedCount;
     final weekly = controller.mindLast7Days;
     final missing = controller.mindMissingMinimum;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
       children: [
+        DayNavigatorBar(
+          controller: controller,
+          accentColor: TrivoColors.mindPrimary,
+        ),
+        const SizedBox(height: 12),
         Row(
           children: [
-            const PillarBadge(
-              label: 'Mente · Victorias del día',
+            PillarBadge(
+              label: controller.isSelectedDateToday
+                  ? 'Mente · Victorias del día'
+                  : 'Mente · Plan del día',
               color: TrivoColors.mindPrimary,
               icon: Icons.bolt_rounded,
             ),
@@ -92,7 +101,7 @@ class MindScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '$completedToday de ${goals.length} completadas',
+                      '$completedCount de ${goals.length} completadas',
                       style: theme.textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.w800,
                       ),
@@ -179,14 +188,14 @@ class MindScreen extends StatelessWidget {
           )
         else
           ...goals.map((goal) {
-            final done = controller.isGoalCompletedToday(goal.id);
+            final done = controller.isGoalCompletedOn(goal.id, selectedKey);
             return Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: ChromeCard(
                 accentColor: done ? TrivoColors.mindPrimary : null,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                onTap: () => controller.toggleMindGoalToday(goal.id),
+                onTap: () => controller.toggleMindGoalOn(goal.id, selectedKey),
                 child: Row(
                   children: [
                     AnimatedContainer(

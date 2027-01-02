@@ -4,6 +4,7 @@ import '../state/trivo_controller.dart';
 import '../theme/trivo_theme.dart';
 import '../widgets/category_selector_bar.dart';
 import '../widgets/chrome_card.dart';
+import '../widgets/day_navigator_bar.dart';
 
 /// Espíritu / Alma (Green/Emerald) screen unified with Mente:
 /// simple daily check-in goals (minimum 3 recommended), category selector bar,
@@ -16,18 +17,26 @@ class SpiritScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final selectedKey = controller.selectedDateKey;
     final items = controller.activeSpiritItems;
-    final completedToday = controller.todaySpiritCompletedCount;
+    final completedCount = controller.selectedSpiritCompletedCount;
     final weekly = controller.spiritLast7Days;
     final missing = controller.spiritMissingMinimum;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
       children: [
+        DayNavigatorBar(
+          controller: controller,
+          accentColor: TrivoColors.spiritPrimary,
+        ),
+        const SizedBox(height: 12),
         Row(
           children: [
-            const PillarBadge(
-              label: 'Espíritu · Metas del día',
+            PillarBadge(
+              label: controller.isSelectedDateToday
+                  ? 'Espíritu · Metas del día'
+                  : 'Espíritu · Plan del día',
               color: TrivoColors.spiritPrimary,
               icon: Icons.auto_awesome_rounded,
             ),
@@ -93,7 +102,7 @@ class SpiritScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '$completedToday de ${items.length} completadas',
+                      '$completedCount de ${items.length} completadas',
                       style: theme.textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.w800,
                       ),
@@ -180,14 +189,15 @@ class SpiritScreen extends StatelessWidget {
           )
         else
           ...items.map((item) {
-            final done = controller.isSpiritCompletedToday(item.id);
+            final done = controller.isSpiritCompletedOn(item.id, selectedKey);
             return Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: ChromeCard(
                 accentColor: done ? TrivoColors.spiritPrimary : null,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                onTap: () => controller.toggleSpiritItemToday(item.id),
+                onTap: () =>
+                    controller.toggleSpiritItemOn(item.id, selectedKey),
                 child: Row(
                   children: [
                     AnimatedContainer(

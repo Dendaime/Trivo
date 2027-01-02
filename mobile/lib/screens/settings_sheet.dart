@@ -18,7 +18,6 @@ class SettingsSheet extends StatefulWidget {
 class _SettingsSheetState extends State<SettingsSheet> {
   late ThemeMode _themeMode;
   late TextEditingController _stepsCtrl;
-  late TextEditingController _burnCtrl;
   late TextEditingController _urlCtrl;
   late TextEditingController _newCategoryCtrl;
   int _categoryTab = 0; // 0 = Mente, 1 = Espíritu
@@ -31,7 +30,6 @@ class _SettingsSheetState extends State<SettingsSheet> {
     final s = widget.controller.settings;
     _themeMode = s.themeMode;
     _stepsCtrl = TextEditingController(text: '${s.dailyStepGoal}');
-    _burnCtrl = TextEditingController(text: '${s.dailyBurnGoal}');
     _urlCtrl = TextEditingController(
       text: s.vercelApiUrl.isNotEmpty ? s.vercelApiUrl : TrivoConfig.apiBaseUrl,
     );
@@ -41,7 +39,6 @@ class _SettingsSheetState extends State<SettingsSheet> {
   @override
   void dispose() {
     _stepsCtrl.dispose();
-    _burnCtrl.dispose();
     _urlCtrl.dispose();
     _newCategoryCtrl.dispose();
     super.dispose();
@@ -54,8 +51,6 @@ class _SettingsSheetState extends State<SettingsSheet> {
         themeMode: _themeMode,
         dailyStepGoal:
             int.tryParse(_stepsCtrl.text.trim()) ?? current.dailyStepGoal,
-        dailyBurnGoal:
-            int.tryParse(_burnCtrl.text.trim()) ?? current.dailyBurnGoal,
         vercelApiUrl: _urlCtrl.text.trim(),
       ),
     );
@@ -232,28 +227,12 @@ class _SettingsSheetState extends State<SettingsSheet> {
               ),
             ),
             const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _stepsCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Meta de pasos',
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: TextField(
-                    controller: _burnCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Meta kcal activas',
-                    ),
-                  ),
-                ),
-              ],
+            TextField(
+              controller: _stepsCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Meta de pasos',
+              ),
             ),
             const SizedBox(height: 16),
 
@@ -430,175 +409,173 @@ class _SettingsSheetState extends State<SettingsSheet> {
             ),
             const SizedBox(height: 20),
 
-            // 5. Google Sign-In + Vercel Cloud Sync
-            Text(
-              'Cuenta en la nube (Vercel)',
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-            const SizedBox(height: 8),
-            if (isSignedIn) ...[
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: TrivoColors.spiritPrimary.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: TrivoColors.spiritPrimary.withValues(alpha: 0.30),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 20,
-                      backgroundColor:
-                          TrivoColors.mindPrimary.withValues(alpha: 0.2),
-                      backgroundImage: s.userPhotoUrl.isNotEmpty
-                          ? NetworkImage(s.userPhotoUrl)
-                          : null,
-                      child: s.userPhotoUrl.isEmpty
-                          ? const Icon(Icons.person_rounded)
-                          : null,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            s.userName.isNotEmpty
-                                ? s.userName
-                                : 'Cuenta Google',
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          Text(
-                            s.userEmail,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: theme.colorScheme.onSurface
-                                  .withValues(alpha: 0.65),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: () async {
-                        await widget.controller.signOutGoogle();
-                        if (mounted) {
-                          setState(() => _feedback = 'Sesión cerrada.');
-                        }
-                      },
-                      child: const Text('Salir'),
-                    ),
-                  ],
-                ),
-              ),
-              if (lastSynced != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  'Última sincronización: ${lastSynced.toLocal().toString().substring(0, 16)}',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: TrivoColors.spiritPrimary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: widget.controller.isSyncingCloud
-                      ? null
-                      : () async {
-                          await _saveSettings();
-                          final res = await widget.controller.syncWithVercel();
-                          if (mounted) {
-                            setState(() => _feedback = res.message);
-                          }
-                        },
-                  icon: const Icon(Icons.cloud_sync_rounded, size: 18),
-                  label: Text(
-                    widget.controller.isSyncingCloud
-                        ? 'Sincronizando...'
-                        : 'Sincronizar ahora',
-                  ),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: TrivoColors.mindPrimary,
-                    foregroundColor: Colors.white,
-                  ),
-                ),
-              ),
-            ] else ...[
-              Text(
-                'Iniciá sesión con tu cuenta de Google para respaldar tu histórico en Vercel y sincronizar tus metas.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
-                ),
-              ),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: widget.controller.isSyncingCloud
-                      ? null
-                      : () async {
-                          await _saveSettings();
-                          final res = await widget.controller.signInWithGoogle(
-                            overrideBaseUrl: _urlCtrl.text.trim(),
-                          );
-                          if (mounted) {
-                            setState(() => _feedback = res.message);
-                          }
-                        },
-                  icon: widget.controller.isSyncingCloud
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Icon(Icons.login_rounded, size: 19),
-                  label: Text(
-                    widget.controller.isSyncingCloud
-                        ? 'Iniciando sesión...'
-                        : 'Continuar con Google',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: TrivoColors.mindPrimary,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                  ),
-                ),
-              ),
-            ],
-            if (_feedback != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                _feedback!,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: TrivoColors.mindPrimary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-            const SizedBox(height: 6),
+            // 5. Configuración avanzada (incluye Cuenta en la nube / Vercel)
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
               childrenPadding: const EdgeInsets.only(top: 10, bottom: 8),
               title: Text(
                 'Configuración avanzada',
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
-                  fontWeight: FontWeight.w600,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
                 ),
               ),
               children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Cuenta en la nube (Vercel)',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                if (isSignedIn) ...[
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: TrivoColors.spiritPrimary.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color:
+                            TrivoColors.spiritPrimary.withValues(alpha: 0.30),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 20,
+                          backgroundColor:
+                              TrivoColors.mindPrimary.withValues(alpha: 0.2),
+                          backgroundImage: s.userPhotoUrl.isNotEmpty
+                              ? NetworkImage(s.userPhotoUrl)
+                              : null,
+                          child: s.userPhotoUrl.isEmpty
+                              ? const Icon(Icons.person_rounded)
+                              : null,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                s.userName.isNotEmpty
+                                    ? s.userName
+                                    : 'Cuenta Google',
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                s.userEmail,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: theme.colorScheme.onSurface
+                                      .withValues(alpha: 0.65),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () async {
+                            await widget.controller.signOutGoogle();
+                            if (mounted) {
+                              setState(() => _feedback = 'Sesión cerrada.');
+                            }
+                          },
+                          child: const Text('Salir'),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (lastSynced != null) ...[
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Última sincronización: ${lastSynced.toLocal().toString().substring(0, 16)}',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: TrivoColors.spiritPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: widget.controller.isSyncingCloud
+                          ? null
+                          : () async {
+                              await _saveSettings();
+                              final res =
+                                  await widget.controller.syncWithVercel();
+                              if (mounted) {
+                                setState(() => _feedback = res.message);
+                              }
+                            },
+                      icon: const Icon(Icons.cloud_sync_rounded, size: 18),
+                      label: Text(
+                        widget.controller.isSyncingCloud
+                            ? 'Sincronizando...'
+                            : 'Sincronizar ahora',
+                      ),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: TrivoColors.mindPrimary,
+                        foregroundColor: Colors.white,
+                      ),
+                    ),
+                  ),
+                ] else ...[
+                  Text(
+                    'Iniciá sesión con tu cuenta de Google para respaldar tu histórico en Vercel y sincronizar tus metas.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: widget.controller.isSyncingCloud
+                          ? null
+                          : () async {
+                              await _saveSettings();
+                              final res =
+                                  await widget.controller.signInWithGoogle(
+                                overrideBaseUrl: _urlCtrl.text.trim(),
+                              );
+                              if (mounted) {
+                                setState(() => _feedback = res.message);
+                              }
+                            },
+                      icon: widget.controller.isSyncingCloud
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.login_rounded, size: 19),
+                      label: Text(
+                        widget.controller.isSyncingCloud
+                            ? 'Iniciando sesión...'
+                            : 'Continuar con Google',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: TrivoColors.mindPrimary,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 14),
                 TextField(
                   controller: _urlCtrl,
                   keyboardType: TextInputType.url,
@@ -633,6 +610,16 @@ class _SettingsSheetState extends State<SettingsSheet> {
                 ),
               ],
             ),
+            if (_feedback != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _feedback!,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: TrivoColors.mindPrimary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             SizedBox(
               width: double.infinity,

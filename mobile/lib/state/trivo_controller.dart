@@ -104,8 +104,32 @@ class TrivoController extends ChangeNotifier {
   int get spiritMissingMinimum =>
       max(0, minDailyGoals - activeSpiritItems.length);
 
+  DateTime? _selectedDate;
+
   DateTime get today => _clock();
   String get todayKey => HealthKitService.formatDateKey(today);
+
+  DateTime get selectedDate =>
+      _selectedDate ?? DateTime(today.year, today.month, today.day);
+  String get selectedDateKey => HealthKitService.formatDateKey(selectedDate);
+  bool get isSelectedDateToday => selectedDateKey == todayKey;
+
+  void selectDate(DateTime date) {
+    final normalized = DateTime(date.year, date.month, date.day);
+    final todayNorm = DateTime(today.year, today.month, today.day);
+    _selectedDate = (normalized == todayNorm) ? null : normalized;
+    notifyListeners();
+  }
+
+  void shiftSelectedDate(int days) {
+    selectDate(selectedDate.add(Duration(days: days)));
+  }
+
+  void goToToday() {
+    if (_selectedDate == null) return;
+    _selectedDate = null;
+    notifyListeners();
+  }
 
   void setAppInForeground(bool inForeground) {
     _isAppInForeground = inForeground;
@@ -272,6 +296,46 @@ class TrivoController extends ChangeNotifier {
       ((todayBodyScore + todayMindScore + todaySpiritScore) / 3.0)
           .clamp(0.0, 1.0);
 
+  // Selected-date metrics for day navigation in Hoy, Mente, and Espíritu.
+  BodyDailyMetric get selectedBodyMetric {
+    return bodyMetricForDate(selectedDateKey) ??
+        BodyDailyMetric(dateKey: selectedDateKey, updatedAt: selectedDate);
+  }
+
+  double get selectedBodyScore => selectedBodyMetric.progressScore(
+        stepGoal: _settings.dailyStepGoal,
+        burnGoal: _settings.dailyBurnGoal,
+      );
+
+  int get selectedBodyCompletedCount => selectedBodyMetric.completedPillarsCount(
+        stepGoal: _settings.dailyStepGoal,
+      );
+
+  bool get selectedBodyGoldUnlocked => selectedBodyMetric.isGoldMedalUnlocked(
+        stepGoal: _settings.dailyStepGoal,
+      );
+
+  bool get selectedSilverMedalUnlocked => isSilverMedalOnDate(selectedDateKey);
+  bool get selectedGoldMedalUnlocked => isGoldMedalOnDate(selectedDateKey);
+
+  int get selectedMindCompletedCount =>
+      _mindCompletedCountForDate(selectedDateKey);
+
+  double get selectedMindScore {
+    final total = activeMindGoals.length;
+    if (total == 0) return 0.0;
+    return (selectedMindCompletedCount / total).clamp(0.0, 1.0);
+  }
+
+  int get selectedSpiritCompletedCount =>
+      _spiritCompletedCountForDate(selectedDateKey);
+
+  double get selectedSpiritScore {
+    final total = activeSpiritItems.length;
+    if (total == 0) return 0.0;
+    return (selectedSpiritCompletedCount / total).clamp(0.0, 1.0);
+  }
+
   // ---------------------------------------------------------------------------
   // CATEGORIES MANAGEMENT (PREDEFINED IN AJUSTES + INLINE CREATION)
   // ---------------------------------------------------------------------------
@@ -329,10 +393,13 @@ class TrivoController extends ChangeNotifier {
   bool isGoalCompletedToday(String goalId) =>
       isGoalCompletedOn(goalId, todayKey);
 
-  Future<void> toggleMindGoalToday(String goalId) async {
+  Future<void> toggleMindGoalToday(String goalId) =>
+      toggleMindGoalOn(goalId, todayKey);
+
+  Future<void> toggleMindGoalOn(String goalId, String dateKey) async {
     final now = _clock();
     final idx = _mindLogs.indexWhere(
-      (l) => l.goalId == goalId && l.dateKey == todayKey,
+      (l) => l.goalId == goalId && l.dateKey == dateKey,
     );
     if (idx >= 0) {
       final existing = _mindLogs[idx];
@@ -345,15 +412,17 @@ class TrivoController extends ChangeNotifier {
         MindGoalLog(
           id: _uuid.v4(),
           goalId: goalId,
-          dateKey: todayKey,
+          dateKey: dateKey,
           completed: true,
           updatedAt: now,
         ),
       );
     }
     await _storage.saveMindLogs(_mindLogs);
-    await _syncReminders();
-    await _checkAndCelebrateMedal();
+    if (dateKey == todayKey) {
+      await _syncReminders();
+      await _checkAndCelebrateMedal();
+    }
     notifyListeners();
   }
 
@@ -448,10 +517,13 @@ class TrivoController extends ChangeNotifier {
   bool isSpiritCompletedToday(String itemId) =>
       isSpiritCompletedOn(itemId, todayKey);
 
-  Future<void> toggleSpiritItemToday(String itemId) async {
+  Future<void> toggleSpiritItemToday(String itemId) =>
+      toggleSpiritItemOn(itemId, todayKey);
+
+  Future<void> toggleSpiritItemOn(String itemId, String dateKey) async {
     final now = _clock();
     final idx = _spiritLogs.indexWhere(
-      (l) => l.goalId == itemId && l.dateKey == todayKey,
+      (l) => l.goalId == itemId && l.dateKey == dateKey,
     );
     if (idx >= 0) {
       final existing = _spiritLogs[idx];
@@ -464,15 +536,17 @@ class TrivoController extends ChangeNotifier {
         SpiritGoalLog(
           id: _uuid.v4(),
           goalId: itemId,
-          dateKey: todayKey,
+          dateKey: dateKey,
           completed: true,
           updatedAt: now,
         ),
       );
     }
     await _storage.saveSpiritLogs(_spiritLogs);
-    await _syncReminders();
-    await _checkAndCelebrateMedal();
+    if (dateKey == todayKey) {
+      await _syncReminders();
+      await _checkAndCelebrateMedal();
+    }
     notifyListeners();
   }
 
