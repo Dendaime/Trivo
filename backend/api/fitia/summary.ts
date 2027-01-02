@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { handleCors, verifyAuth } from '../../lib/auth';
 import { getSql } from '../../lib/db';
+import { fetchFitiaDailyFromFirestore } from '../../lib/fitia_firestore';
 import {
   FITIA_CONNECTION_ID,
   fetchFitiaDailyFromMcp,
@@ -13,8 +14,9 @@ const dateKeyRegex = /^\d{4}-\d{2}-\d{2}$/;
 /**
  * GET /api/fitia/summary?date=YYYY-MM-DD
  *
- * Uses the stored official Fitia MCP OAuth 2.1 connection (`fitia_connections`)
- * to read live daily calories, goals, and macros from https://mcp.fitia.app/mcp.
+ * Priority:
+ * 1. Direct Fitia Firestore read using FITIA_TOKEN env var (from fitia-cli).
+ * 2. Official Fitia MCP OAuth connection stored in Postgres (`fitia_connections`).
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (handleCors(req, res)) return;
@@ -28,17 +30,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     ? rawDate
     : new Date().toISOString().slice(0, 10);
 
-  if (process.env.DATABASE_URL || process.env.POSTGRES_URL) {
+  // 1. Direct Fitia Firestore read via FITIA_TOKEN (unofficial fitia-cli approach)
+  const fitiaToken = process.env.FITIA_TOKEN?.trim();
+  if (fitiaToken) {
     try {
-      const sql = getSql();
-      const rows = (await sql`
-        SELECT * FROM fitia_connections WHERE id = ${FITIA_CONNECTION_ID} LIMIT 1
-      `) as unknown as FitiaConnectionRow[];
+      const summary = await fetchFitiaDailyFromFirestore(
+        fitiaToken,
+        dateKey,
+        process.env.FITIA_UID?.trim(),
+      );
 
-      if (rows.length > 0 && rows[0].access_token) {
-        const accessToken = await refreshFitiaTokenIfNeeded(rows[0]);
-        const summary = await fetchFitiaDailyFromMcp(accessToken, dateKey);
-
+      if (process.env.DATABASE_URL || process.env.POSTGRES_URL) {
+        const sql = getSql();
         await sql`
           INSERT INTO body_daily_metrics (
             metric_date, calories_consumed, calories_goal,
@@ -48,7 +51,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           VALUES (
             ${dateKey}, ${summary.calories_consumed}, ${summary.calories_goal},
             ${summary.protein_g}, ${summary.protein_goal_g}, ${summary.carbs_g}, ${summary.carbs_goal_g},
-            ${summary.fat_g}, ${summary.fat_goal_g}, 'fitia_mcp', NOW()
+            ${summary.fat_g}, ${summary.fat_goal_g}, 'fitia_firestore', NOW()
           )
           ON CONFLICT (metric_date) DO UPDATE SET
             calories_consumed = EXCLUDED.calories_consumed,
@@ -59,10 +62,45 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             carbs_goal_g = EXCLUDED.carbs_goal_g,
             fat_g = EXCLUDED.fat_g,
             fat_goal_g = EXCLUDED.fat_goal_g,
-            nutrition_source = 'fitia_mcp',
+            nutrition_source = 'fitia_firestore',
             updated_at = NOW()
         `;
+      }
 
+      return res.status(200).json({
+        ok: true,
+        data: {
+          metric_date: dateKey,
+          ...summary,
+          calories_remaining:
+            summary.calories_goal != null
+              ? summary.calories_goal - summary.calories_consumed
+              : null,
+          nutrition_source: 'fitia_firestore',
+        },
+      });
+    } catch (err) {
+      return res.status(502).json({
+        ok: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Error al leer el diario de Fitia desde Firestore.',
+      });
+    }
+  }
+
+  // 2. Official Fitia MCP fallback (if connected later via OAuth)
+  if (process.env.DATABASE_URL || process.env.POSTGRES_URL) {
+    try {
+      const sql = getSql();
+      const rows = (await sql`
+        SELECT * FROM fitia_connections WHERE id = ${FITIA_CONNECTION_ID} LIMIT 1
+      `) as unknown as FitiaConnectionRow[];
+
+      if (rows.length > 0 && rows[0].access_token) {
+        const accessToken = await refreshFitiaTokenIfNeeded(rows[0]);
+        const summary = await fetchFitiaDailyFromMcp(accessToken, dateKey);
         return res.status(200).json({
           ok: true,
           data: {
@@ -89,7 +127,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   return res.status(404).json({
     ok: false,
-    code: 'fitia_not_connected',
-    error: 'Tocá "Conectar Fitia" en Cuerpo para autorizar tu cuenta de Fitia.',
+    code: 'fitia_not_configured',
+    error:
+      'Agregá la variable de entorno FITIA_TOKEN en Vercel (obtenida con fitia-cli) para leer tus calorías y metas diarias de Fitia.',
   });
 }
