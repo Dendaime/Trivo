@@ -1,5 +1,6 @@
 const FIRESTORE_BASE =
   'https://firestore.googleapis.com/v1/projects/fitia-27c84/databases/(default)/documents';
+const DEFAULT_FITIA_FIREBASE_KEY = 'AIzaSyDuydfUsIFGRZttSiB3mEy0yBwAnnAa2yA';
 
 export interface FitiaFirestoreSummary {
   calories_consumed: number;
@@ -10,6 +11,45 @@ export interface FitiaFirestoreSummary {
   carbs_goal_g: number | null;
   fat_g: number | null;
   fat_goal_g: number | null;
+}
+
+/**
+ * Exchanges a long-lived Fitia Firebase refresh_token for a fresh ID token (~1h TTL).
+ * Allows Vercel to stay connected to Fitia indefinitely without manual token pasting.
+ */
+export async function refreshFitiaIdToken(
+  refreshToken: string,
+  firebaseKey = process.env.FITIA_FIREBASE_KEY?.trim() ||
+    DEFAULT_FITIA_FIREBASE_KEY,
+): Promise<{ idToken: string; uid: string }> {
+  const res = await fetch(
+    `https://securetoken.googleapis.com/v1/token?key=${encodeURIComponent(firebaseKey)}`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Accept: 'application/json',
+      },
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: refreshToken.trim(),
+      }).toString(),
+    },
+  );
+
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(
+      `No se pudo renovar FITIA_REFRESH_TOKEN (${res.status}): ${body}`,
+    );
+  }
+
+  const data = (await res.json()) as { id_token?: string; user_id?: string };
+  if (!data.id_token || !data.user_id) {
+    throw new Error('Firebase no devolvió id_token/user_id al renovar Fitia.');
+  }
+
+  return { idToken: data.id_token, uid: data.user_id };
 }
 
 function decodeFirestoreValue(v: any): any {

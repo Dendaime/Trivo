@@ -1,7 +1,10 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { handleCors, verifyAuth } from '../../lib/auth';
 import { getSql } from '../../lib/db';
-import { fetchFitiaDailyFromFirestore } from '../../lib/fitia_firestore';
+import {
+  fetchFitiaDailyFromFirestore,
+  refreshFitiaIdToken,
+} from '../../lib/fitia_firestore';
 import {
   FITIA_CONNECTION_ID,
   fetchFitiaDailyFromMcp,
@@ -15,7 +18,8 @@ const dateKeyRegex = /^\d{4}-\d{2}-\d{2}$/;
  * GET /api/fitia/summary?date=YYYY-MM-DD
  *
  * Priority:
- * 1. Direct Fitia Firestore read using FITIA_TOKEN env var (from fitia-cli).
+ * 1. Direct Fitia Firestore read using FITIA_REFRESH_TOKEN (auto-renewed forever)
+ *    or FITIA_TOKEN env var.
  * 2. Official Fitia MCP OAuth connection stored in Postgres (`fitia_connections`).
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -30,14 +34,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     ? rawDate
     : new Date().toISOString().slice(0, 10);
 
-  // 1. Direct Fitia Firestore read via FITIA_TOKEN (unofficial fitia-cli approach)
+  // 1. Direct Fitia Firestore read (auto-refreshing via FITIA_REFRESH_TOKEN when set)
+  const fitiaRefreshToken = process.env.FITIA_REFRESH_TOKEN?.trim();
   const fitiaToken = process.env.FITIA_TOKEN?.trim();
-  if (fitiaToken) {
+  if (fitiaRefreshToken || fitiaToken) {
     try {
+      let idToken = fitiaToken ?? '';
+      let uid = process.env.FITIA_UID?.trim();
+      if (fitiaRefreshToken) {
+        const refreshed = await refreshFitiaIdToken(fitiaRefreshToken);
+        idToken = refreshed.idToken;
+        uid = uid || refreshed.uid;
+      }
+
       const summary = await fetchFitiaDailyFromFirestore(
-        fitiaToken,
+        idToken,
         dateKey,
-        process.env.FITIA_UID?.trim(),
+        uid,
       );
 
       if (process.env.DATABASE_URL || process.env.POSTGRES_URL) {
