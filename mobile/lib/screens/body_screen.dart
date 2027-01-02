@@ -123,7 +123,6 @@ class BodyScreen extends StatelessWidget {
           _FitiaPillarCard(
             metric: today,
             isOk: fitiaOk,
-            onConnectFitia: () => _openFitiaOAuth(context),
             onSyncFitia: () async {
               final res = await controller.syncFitiaNutrition();
               if (context.mounted) {
@@ -132,7 +131,6 @@ class BodyScreen extends StatelessWidget {
                 );
               }
             },
-            onToggleManual: (val) => controller.setTodayFitiaOverride(val),
             onEditValues: () => _openFitiaSheet(context, today),
           ),
           const SizedBox(height: 14),
@@ -483,17 +481,13 @@ class _FitiaPillarCard extends StatelessWidget {
   const _FitiaPillarCard({
     required this.metric,
     required this.isOk,
-    required this.onConnectFitia,
     required this.onSyncFitia,
-    required this.onToggleManual,
     required this.onEditValues,
   });
 
   final BodyDailyMetric metric;
   final bool isOk;
-  final VoidCallback onConnectFitia;
   final VoidCallback onSyncFitia;
-  final ValueChanged<bool?> onToggleManual;
   final VoidCallback onEditValues;
 
   @override
@@ -593,33 +587,94 @@ class _FitiaPillarCard extends StatelessWidget {
               ],
             ),
           ],
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              ActionChip(
-                avatar: const Icon(Icons.link_rounded, size: 16),
-                label: const Text('Conectar Fitia'),
-                onPressed: onConnectFitia,
-              ),
-              ChoiceChip(
-                label: const Text('Dentro del rango'),
-                selected: metric.fitiaSuccessOverride == true,
-                selectedColor:
-                    TrivoColors.spiritPrimary.withValues(alpha: 0.2),
-                onSelected: (v) => onToggleManual(v ? true : null),
-              ),
-              ChoiceChip(
-                label: const Text('Fuera del rango'),
-                selected: metric.fitiaSuccessOverride == false,
-                selectedColor: const Color(0xFFF59E0B).withValues(alpha: 0.2),
-                onSelected: (v) => onToggleManual(v ? false : null),
-              ),
-            ],
-          ),
+          if (metric.hasMacros) ...[
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: _MacroMiniBar(
+                    label: 'Proteína',
+                    value: metric.proteinG ?? 0,
+                    goal: metric.proteinGoalG,
+                    color: const Color(0xFF38BDF8),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _MacroMiniBar(
+                    label: 'Carbos',
+                    value: metric.carbsG ?? 0,
+                    goal: metric.carbsGoalG,
+                    color: const Color(0xFFF59E0B),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _MacroMiniBar(
+                    label: 'Grasa',
+                    value: metric.fatG ?? 0,
+                    goal: metric.fatGoalG,
+                    color: const Color(0xFFF472B6),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
+    );
+  }
+}
+
+class _MacroMiniBar extends StatelessWidget {
+  const _MacroMiniBar({
+    required this.label,
+    required this.value,
+    required this.goal,
+    required this.color,
+  });
+
+  final String label;
+  final double value;
+  final double? goal;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final v = value.round();
+    final g = (goal != null && goal! > 0) ? goal!.round() : null;
+    final ratio = g != null ? (value / goal!).clamp(0.0, 1.0) : 0.0;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: theme.textTheme.labelSmall?.copyWith(
+            fontWeight: FontWeight.w700,
+            color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          g != null ? '$v / ${g}g' : '${v}g',
+          style: theme.textTheme.labelMedium?.copyWith(
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 4),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(999),
+          child: LinearProgressIndicator(
+            value: ratio,
+            minHeight: 5,
+            backgroundColor:
+                theme.colorScheme.outline.withValues(alpha: 0.2),
+            valueColor: AlwaysStoppedAnimation<Color>(color),
+          ),
+        ),
+      ],
     );
   }
 }
