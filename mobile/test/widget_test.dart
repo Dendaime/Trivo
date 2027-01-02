@@ -232,6 +232,25 @@ void main() {
       expect(controller.bodyCompletedCountForDate('2027-01-02'), 1);
       expect(controller.stepGoalForDate('2027-01-03'), 8000);
     });
+
+    test('weight tracking stores weigh-ins chronologically with goal and checkup date', () async {
+      final controller = TrivoController(clock: () => DateTime(2027, 1, 2, 10));
+      await controller.initialize();
+
+      await controller.saveWeightOn('2027-01-02', weightKg: 82.5);
+      await controller.saveWeightOn('2026-12-28', weightKg: 83.2);
+      await controller.saveWeightGoal(
+        targetWeightKg: 78.0,
+        checkupDateKey: '2027-02-01',
+      );
+
+      final history = controller.weightHistory;
+      expect(history.length, 2);
+      expect(history.first.dateKey, '2026-12-28');
+      expect(history.last.weightKg, 82.5);
+      expect(controller.settings.targetWeightKg, 78.0);
+      expect(controller.settings.weightCheckupDateKey, '2027-02-01');
+    });
   });
 
   testWidgets('TrivoApp renders Hoy, redesigned 3-pillar Cuerpo, Mente, Espíritu, and Settings', (tester) async {
@@ -268,6 +287,12 @@ void main() {
     await tester.tap(find.text('Espíritu').last);
     await tester.pumpAndSettle();
     expect(find.text('Agregá al menos 3 ítems en Espíritu para empezar.'), findsOneWidget);
+
+    // Navigate to Métricas (5th tab)
+    await tester.tap(find.text('Métricas').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Último pesaje'), findsOneWidget);
+    expect(find.text('Evolución de peso'), findsOneWidget);
 
     // Open Settings sheet
     await tester.tap(find.byIcon(Icons.tune_rounded));

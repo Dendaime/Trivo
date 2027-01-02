@@ -247,6 +247,51 @@ class TrivoController extends ChangeNotifier {
     return null;
   }
 
+  /// All weigh-ins sorted chronologically (oldest -> newest) for evolution charts.
+  List<BodyDailyMetric> get weightHistory {
+    final list = _bodyMetrics.where((m) => m.weightKg != null).toList();
+    list.sort((a, b) => a.dateKey.compareTo(b.dateKey));
+    return list;
+  }
+
+  Future<void> saveWeightOn(
+    String dateKey, {
+    double? weightKg,
+    double? bodyFatPct,
+    double? bmi,
+  }) async {
+    final current = _bodyMetricOrEmpty(dateKey);
+    _upsertBodyMetricInMemory(
+      current.copyWith(
+        weightKg: weightKg,
+        clearWeight: weightKg == null,
+        bodyFatPct: bodyFatPct,
+        clearBodyFat: bodyFatPct == null && current.bodyFatPct == null,
+        bmi: bmi,
+        clearBmi: bmi == null && current.bmi == null,
+        updatedAt: _clock(),
+      ),
+    );
+    await _storage.saveBodyMetrics(_bodyMetrics);
+    notifyListeners();
+  }
+
+  Future<void> saveWeightGoal({
+    double? targetWeightKg,
+    bool clearTargetWeight = false,
+    String? checkupDateKey,
+    bool clearCheckupDate = false,
+  }) async {
+    await updateSettings(
+      _settings.copyWith(
+        targetWeightKg: targetWeightKg,
+        clearTargetWeight: clearTargetWeight,
+        weightCheckupDateKey: checkupDateKey,
+        clearWeightCheckupDate: clearCheckupDate,
+      ),
+    );
+  }
+
   double get todayBodyScore => todayBodyMetric.progressScore(
         stepGoal: stepGoalForDate(todayKey),
         burnGoal: _settings.dailyBurnGoal,

@@ -3,13 +3,14 @@ import '../state/trivo_controller.dart';
 import '../theme/trivo_theme.dart';
 import '../widgets/medal_celebration_dialog.dart';
 import 'body_screen.dart';
+import 'metrics_screen.dart';
 import 'mind_screen.dart';
 import 'settings_sheet.dart';
 import 'spirit_screen.dart';
 import 'today_screen.dart';
 
-/// Main adaptive shell holding the Trivo header brand mark and 4-tab navigation:
-/// Hoy (0), Cuerpo (1), Mente (2), Espíritu (3).
+/// Main adaptive shell holding the Trivo header brand mark and 5-tab navigation:
+/// Hoy (0), Cuerpo (1), Mente (2), Espíritu (3), Métricas (4).
 /// Also observes app lifecycle and displays Silver/Gold medal celebrations.
 class RootShell extends StatefulWidget {
   const RootShell({super.key, required this.controller});
@@ -90,6 +91,7 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
       BodyScreen(controller: widget.controller),
       MindScreen(controller: widget.controller),
       SpiritScreen(controller: widget.controller),
+      MetricsScreen(controller: widget.controller),
     ];
 
     return Scaffold(
@@ -209,6 +211,14 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
                 color: TrivoColors.spiritPrimary,
               ),
               label: 'Espíritu',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.insights_outlined),
+              selectedIcon: Icon(
+                Icons.insights_rounded,
+                color: Color(0xFF8B5CF6),
+              ),
+              label: 'Métricas',
             ),
           ],
         ),

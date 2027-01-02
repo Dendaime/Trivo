@@ -1,0 +1,791 @@
+<!doctype html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Trivo Web</title>
+  <link rel="icon" type="image/png" href="/trivo_mark.png" />
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --surface: #131a26;
+      --surface-2: #192232;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --border: rgba(148, 163, 184, 0.18);
+      --body: #e11d64;
+      --mind: #0284c7;
+      --spirit: #059669;
+      --metrics: #8b5cf6;
+      --amber: #f59e0b;
+      --gold: #f5c542;
+      --radius: 18px;
+    }
+    html[data-theme="light"] {
+      --bg: #f4f7fb;
+      --surface: #ffffff;
+      --surface-2: #f1f5f9;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: rgba(15, 23, 42, 0.10);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .app {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 16px 16px 92px;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 22px;
+      letter-spacing: 0.4px;
+    }
+    .brand img { width: 32px; height: 32px; }
+    .actions { display: flex; align-items: center; gap: 8px; }
+    button, .btn {
+      font: inherit;
+      color: var(--text);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 8px 12px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 13px;
+      transition: transform 0.08s ease, opacity 0.15s ease;
+    }
+    button:hover { opacity: 0.9; }
+    button:active { transform: scale(0.98); }
+    button.primary {
+      background: var(--mind);
+      border-color: transparent;
+      color: #fff;
+    }
+    button.primary-metrics { background: var(--metrics); border-color: transparent; color: #fff; }
+    button.primary-spirit { background: var(--spirit); border-color: transparent; color: #fff; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      margin-bottom: 14px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--surface-2);
+    }
+    .badge.body { color: var(--body); background: rgba(225, 29, 100, 0.14); }
+    .badge.mind { color: #38bdf8; background: rgba(2, 132, 199, 0.14); }
+    .badge.spirit { color: #34d399; background: rgba(5, 150, 105, 0.14); }
+    .badge.metrics { color: #a78bfa; background: rgba(139, 92, 246, 0.14); }
+    .day-nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 6px 8px;
+      margin-bottom: 14px;
+    }
+    .day-nav .label {
+      font-weight: 700;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+    @media (max-width: 600px) {
+      .grid-3 { grid-template-columns: 1fr; }
+    }
+    .stat-box {
+      background: var(--surface-2);
+      border-radius: 14px;
+      padding: 12px;
+    }
+    .stat-box .lbl { font-size: 12px; color: var(--muted); font-weight: 600; }
+    .stat-box .val { font-size: 20px; font-weight: 800; margin-top: 4px; }
+    .bar-track {
+      height: 7px;
+      background: rgba(148, 163, 184, 0.2);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 6px;
+    }
+    .bar-fill { height: 100%; border-radius: 999px; transition: width 0.25s ease; }
+    .goal-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 11px 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .goal-row:last-child { border-bottom: none; }
+    .check {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 2px solid var(--border);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      color: #fff;
+      font-size: 14px;
+      font-weight: 800;
+    }
+    .check.done-mind { background: var(--mind); border-color: var(--mind); }
+    .check.done-spirit { background: var(--spirit); border-color: var(--spirit); }
+    .goal-title { flex: 1; font-weight: 600; font-size: 14px; }
+    .goal-title.done { text-decoration: line-through; color: var(--muted); }
+    .goal-cat { font-size: 11px; font-weight: 700; color: var(--muted); }
+    .form-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+    input, select {
+      font: inherit;
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 9px 12px;
+      font-size: 14px;
+      outline: none;
+    }
+    input[type="text"], input[type="number"] { flex: 1; min-width: 140px; }
+    .tabs {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: center;
+      gap: 4px;
+      padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+      z-index: 20;
+    }
+    .tab-btn {
+      flex: 1;
+      max-width: 160px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 8px 6px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .tab-btn.active {
+      background: var(--surface-2);
+      color: var(--text);
+    }
+    .note {
+      font-size: 12px;
+      color: var(--muted);
+      padding: 10px 14px;
+      border-radius: 12px;
+      border: 1px dashed var(--border);
+      margin-bottom: 14px;
+    }
+    .login-box {
+      max-width: 440px;
+      margin: 64px auto;
+      text-align: center;
+    }
+    .login-box img { width: 64px; height: 64px; margin-bottom: 8px; }
+    .muted { color: var(--muted); font-size: 13px; }
+    .error { color: #f87171; font-size: 13px; margin-top: 8px; font-weight: 600; }
+    .hidden { display: none !important; }
+    .arc-wrap { text-align: center; margin: 12px 0 4px; }
+    .arc-kcal { font-size: 28px; font-weight: 900; letter-spacing: -0.5px; }
+    .user-chip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .user-chip img { width: 24px; height: 24px; border-radius: 50%; }
+  </style>
+</head>
+<body>
+  <div id="login-view" class="app hidden">
+    <div class="card login-box">
+      <img src="/trivo_mark.png" alt="Trivo" />
+      <h1 style="margin:6px 0 6px;font-size:28px;font-weight:900;">trivo</h1>
+      <p class="muted" style="margin:0 0 20px;">
+        Vista web complementaria para consultar tu día, ver Fitia en vivo, cargar metas y seguir tu evolución de peso.
+      </p>
+      <div id="google-btn" style="display:flex;justify-content:center;margin-bottom:14px;"></div>
+      <details style="text-align:left;margin-top:12px;">
+        <summary class="muted" style="cursor:pointer;font-weight:600;">Ingresar con token manual (opcional)</summary>
+        <div class="form-row">
+          <input id="manual-token" type="text" placeholder="TRIVO_API_SECRET" />
+          <button class="primary" onclick="loginWithToken()">Entrar</button>
+        </div>
+      </details>
+      <div id="login-error" class="error"></div>
+    </div>
+  </div>
+
+  <div id="app-view" class="app hidden">
+    <header>
+      <div class="brand">
+        <img src="/trivo_mark.png" alt="Trivo" />
+        <span>trivo</span>
+      </div>
+      <div class="actions">
+        <div id="user-chip" class="user-chip hidden"></div>
+        <button id="theme-btn" title="Cambiar tema" onclick="toggleTheme()">☀️</button>
+        <button onclick="refreshAll()" title="Actualizar">↻</button>
+        <button onclick="logout()" title="Cerrar sesión">Salir</button>
+      </div>
+    </header>
+
+    <div class="note">
+      <strong>Modo Web:</strong> sincronización con Apple Salud, reloj Huawei y notificaciones locales están disponibles únicamente en la app de iPhone.
+    </div>
+
+    <div id="day-nav" class="day-nav">
+      <button onclick="shiftDay(-1)">‹</button>
+      <div class="label">
+        <span id="day-label">Hoy</span>
+        <button id="go-today-btn" class="hidden" style="padding:4px 8px;font-size:11px;" onclick="goToToday()">Hoy</button>
+      </div>
+      <button onclick="shiftDay(1)">›</button>
+    </div>
+
+    <main id="content"></main>
+  </div>
+
+  <nav id="tabs" class="tabs hidden">
+    <button class="tab-btn active" data-tab="hoy" onclick="setTab('hoy')">☀️ Hoy</button>
+    <button class="tab-btn" data-tab="cuerpo" onclick="setTab('cuerpo')">❤️ Cuerpo</button>
+    <button class="tab-btn" data-tab="mente" onclick="setTab('mente')">⚡ Mente</button>
+    <button class="tab-btn" data-tab="espiritu" onclick="setTab('espiritu')">✨ Espíritu</button>
+    <button class="tab-btn" data-tab="metricas" onclick="setTab('metricas')">📈 Métricas</button>
+  </nav>
+
+  <script>
+    const GOOGLE_CLIENT_ID = '922170795808-vo2o78ibohkcoe5tjb04r0esn1il022b.apps.googleusercontent.com';
+    const STORAGE_TOKEN = 'trivo_web_token';
+    const STORAGE_USER = 'trivo_web_user';
+    const STORAGE_THEME = 'trivo_web_theme';
+    const STORAGE_WEIGHT_GOAL = 'trivo_web_weight_goal';
+
+    const state = {
+      token: localStorage.getItem(STORAGE_TOKEN) || '',
+      user: JSON.parse(localStorage.getItem(STORAGE_USER) || 'null'),
+      tab: 'hoy',
+      selectedDate: toDateKey(new Date()),
+      data: {
+        body_daily_metrics: [],
+        mind_daily_goals: [],
+        mind_goal_logs: [],
+        spirit_items: [],
+        spirit_goal_logs: [],
+      },
+      fitiaByDate: {},
+      weightGoal: JSON.parse(localStorage.getItem(STORAGE_WEIGHT_GOAL) || '{"target":null,"checkup":null}'),
+      stepGoal: 11000,
+    };
+
+    function toDateKey(dt) {
+      const y = dt.getFullYear();
+      const m = String(dt.getMonth() + 1).padStart(2, '0');
+      const d = String(dt.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function formatShortDate(key) {
+      const [y, m, d] = key.split('-').map(Number);
+      const dt = new Date(y, m - 1, d);
+      const w = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'][dt.getDay()];
+      const mo = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][m - 1];
+      const todayKey = toDateKey(new Date());
+      if (key === todayKey) return `Hoy · ${w} ${d} ${mo}`;
+      const yd = new Date(); yd.setDate(yd.getDate() - 1);
+      if (key === toDateKey(yd)) return `Ayer · ${w} ${d} ${mo}`;
+      const td = new Date(); td.setDate(td.getDate() + 1);
+      if (key === toDateKey(td)) return `Mañana · ${w} ${d} ${mo}`;
+      return `${w} ${d} ${mo}`;
+    }
+
+    function fmtNum(n) {
+      return Number(n || 0).toLocaleString('es-AR');
+    }
+
+    function initTheme() {
+      const saved = localStorage.getItem(STORAGE_THEME) || 'dark';
+      document.documentElement.setAttribute('data-theme', saved);
+      document.getElementById('theme-btn').textContent = saved === 'dark' ? '☀️' : '🌙';
+    }
+
+    function toggleTheme() {
+      const cur = document.documentElement.getAttribute('data-theme');
+      const next = cur === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      localStorage.setItem(STORAGE_THEME, next);
+      document.getElementById('theme-btn').textContent = next === 'dark' ? '☀️' : '🌙';
+      render();
+    }
+
+    function setTab(tab) {
+      state.tab = tab;
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+      document.getElementById('day-nav').classList.toggle('hidden', tab === 'metricas');
+      render();
+    }
+
+    function shiftDay(delta) {
+      const [y, m, d] = state.selectedDate.split('-').map(Number);
+      const dt = new Date(y, m - 1, d + delta);
+      state.selectedDate = toDateKey(dt);
+      render();
+      fetchFitia(state.selectedDate);
+    }
+
+    function goToToday() {
+      state.selectedDate = toDateKey(new Date());
+      render();
+      fetchFitia(state.selectedDate);
+    }
+
+    function headers() {
+      return {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${state.token}`,
+      };
+    }
+
+    async function handleGoogleCredential(response) {
+      document.getElementById('login-error').textContent = '';
+      try {
+        const res = await fetch('/api/auth/google', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id_token: response.credential }),
+        });
+        const json = await res.json();
+        if (!res.ok || !json.ok) {
+          document.getElementById('login-error').textContent = json.error || 'No se pudo iniciar sesión.';
+          return;
+        }
+        state.token = json.token;
+        state.user = json.user;
+        localStorage.setItem(STORAGE_TOKEN, state.token);
+        localStorage.setItem(STORAGE_USER, JSON.stringify(state.user));
+        showApp();
+      } catch (e) {
+        document.getElementById('login-error').textContent = 'Error de red: ' + e.message;
+      }
+    }
+
+    function loginWithToken() {
+      const t = document.getElementById('manual-token').value.trim();
+      if (!t) return;
+      state.token = t;
+      state.user = { name: 'Token manual', email: '' };
+      localStorage.setItem(STORAGE_TOKEN, t);
+      localStorage.setItem(STORAGE_USER, JSON.stringify(state.user));
+      showApp();
+    }
+
+    function logout() {
+      state.token = '';
+      state.user = null;
+      localStorage.removeItem(STORAGE_TOKEN);
+      localStorage.removeItem(STORAGE_USER);
+      document.getElementById('app-view').classList.add('hidden');
+      document.getElementById('tabs').classList.add('hidden');
+      document.getElementById('login-view').classList.remove('hidden');
+    }
+
+    function initGoogleBtn() {
+      if (window.google?.accounts?.id) {
+        google.accounts.id.initialize({
+          client_id: GOOGLE_CLIENT_ID,
+          callback: handleGoogleCredential,
+        });
+        google.accounts.id.renderButton(document.getElementById('google-btn'), {
+          theme: 'outline',
+          size: 'large',
+          shape: 'pill',
+          text: 'continue_with',
+        });
+      } else {
+        setTimeout(initGoogleBtn, 250);
+      }
+    }
+
+    async function showApp() {
+      document.getElementById('login-view').classList.add('hidden');
+      document.getElementById('app-view').classList.remove('hidden');
+      document.getElementById('tabs').classList.remove('hidden');
+      const chip = document.getElementById('user-chip');
+      if (state.user?.name) {
+        chip.classList.remove('hidden');
+        chip.innerHTML = `${state.user.picture_url ? `<img src="${state.user.picture_url}" alt="" />` : ''}<span>${escapeHtml(state.user.name)}</span>`;
+      }
+      await refreshAll();
+    }
+
+    async function refreshAll() {
+      try {
+        const res = await fetch('/api/sync', {
+          method: 'POST',
+          headers: headers(),
+          body: JSON.stringify({}),
+        });
+        if (res.status === 401) {
+          logout();
+          return;
+        }
+        const json = await res.json();
+        if (json.ok && json.data) {
+          state.data = json.data;
+        }
+      } catch (_) {}
+      await fetchFitia(state.selectedDate);
+      render();
+    }
+
+    async function fetchFitia(dateKey) {
+      if (dateKey > toDateKey(new Date())) return;
+      try {
+        const res = await fetch(`/api/fitia/summary?date=${dateKey}`, { headers: headers() });
+        if (!res.ok) return;
+        const json = await res.json();
+        if (json.ok && json.data) {
+          state.fitiaByDate[dateKey] = json.data;
+          render();
+        }
+      } catch (_) {}
+    }
+
+    function escapeHtml(s) {
+      return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function bodyForDate(dateKey) {
+      const dbRow = (state.data.body_daily_metrics || []).find(m => m.metric_date === dateKey) || {};
+      const fitia = state.fitiaByDate[dateKey];
+      return {
+        ...dbRow,
+        calories_consumed: fitia ? fitia.calories_consumed : (dbRow.calories_consumed || 0),
+        calories_goal: fitia ? fitia.calories_goal : (dbRow.calories_goal ?? null),
+        watch_steps: dbRow.watch_steps || 0,
+        activity_name: dbRow.activity_name || null,
+        workouts_count: dbRow.workouts_count || 0,
+      };
+    }
+
+    function goalsForDate(list, logs, dateKey) {
+      const loggedIds = new Set(logs.filter(l => l.log_date === dateKey && l.completed).map(l => l.goal_id));
+      return list.filter(g => {
+        if (!g.is_active) return false;
+        const key = g.date_key || (g.created_at || '').slice(0, 10);
+        return key === dateKey || loggedIds.has(g.id);
+      }).sort((a, b) => (a.position || 0) - (b.position || 0));
+    }
+
+    function isDoneOn(logs, goalId, dateKey) {
+      return logs.some(l => l.goal_id === goalId && l.log_date === dateKey && l.completed);
+    }
+
+    async function toggleGoal(kind, goalId) {
+      const logsKey = kind === 'mind' ? 'mind_goal_logs' : 'spirit_goal_logs';
+      const logs = state.data[logsKey] || [];
+      const existing = logs.find(l => l.goal_id === goalId && l.log_date === state.selectedDate);
+      const nowIso = new Date().toISOString();
+      const updated = existing
+        ? { ...existing, completed: !existing.completed, updated_at: nowIso }
+        : { id: crypto.randomUUID(), goal_id: goalId, log_date: state.selectedDate, completed: true, updated_at: nowIso };
+      const payload = { [logsKey]: [updated] };
+      await pushSync(payload);
+    }
+
+    async function addGoal(kind) {
+      const input = document.getElementById(`new-${kind}-title`);
+      const cat = document.getElementById(`new-${kind}-cat`).value.trim() || 'General';
+      const title = input.value.trim();
+      if (!title) return;
+      input.value = '';
+      const nowIso = new Date().toISOString();
+      const listKey = kind === 'mind' ? 'mind_daily_goals' : 'spirit_items';
+      const item = {
+        id: crypto.randomUUID(),
+        title,
+        date_key: state.selectedDate,
+        category: cat,
+        position: Date.now() % 100000,
+        is_active: true,
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+      await pushSync({ [listKey]: [item] });
+    }
+
+    async function pushSync(partial) {
+      try {
+        const res = await fetch('/api/sync', {
+          method: 'POST',
+          headers: headers(),
+          body: JSON.stringify(partial),
+        });
+        const json = await res.json();
+        if (json.ok && json.data) {
+          state.data = json.data;
+          render();
+        }
+      } catch (_) {}
+    }
+
+    function saveWeightGoalWeb() {
+      const t = parseFloat(document.getElementById('wg-target').value.replace(',', '.'));
+      const c = document.getElementById('wg-checkup').value || null;
+      state.weightGoal = { target: Number.isFinite(t) ? t : null, checkup: c };
+      localStorage.setItem(STORAGE_WEIGHT_GOAL, JSON.stringify(state.weightGoal));
+      render();
+    }
+
+    function renderArcSvg(consumed, goal) {
+      if (!goal || goal <= 0) return '<p class="muted">Sin meta calórica cargada para este día.</p>';
+      const minG = Math.round(goal * 0.9);
+      const maxG = Math.round(goal * 1.1);
+      const maxScale = goal * 1.55;
+      const ratio = Math.min(1, Math.max(0, consumed / maxScale));
+      const inRange = consumed >= minG && consumed <= maxG;
+      const barColor = inRange ? '#059669' : '#f59e0b';
+      const p0 = [16, 46], p1 = [180, -8], p2 = [344, 46];
+      const pt = t => {
+        const u = 1 - t;
+        return [u*u*p0[0]+2*u*t*p1[0]+t*t*p2[0], u*u*p0[1]+2*u*t*p1[1]+t*t*p2[1]];
+      };
+      const minPt = pt(Math.min(0.85, Math.max(0.15, minG / maxScale)));
+      const maxPt = pt(Math.min(0.90, Math.max(0.20, maxG / maxScale)));
+      const totalLen = 345;
+      return `
+        <div class="arc-wrap">
+          <div class="muted">kcal</div>
+          <div class="arc-kcal">${fmtNum(consumed)} / ${fmtNum(goal)}</div>
+          <svg viewBox="0 0 360 76" style="width:100%;max-width:420px;margin-top:6px;">
+            <path d="M 16 46 Q 180 -8 344 46" fill="none" stroke="rgba(148,163,184,0.28)" stroke-width="7" stroke-linecap="round"/>
+            <path d="M 16 46 Q 180 -8 344 46" fill="none" stroke="${barColor}" stroke-width="7" stroke-linecap="round"
+                  stroke-dasharray="${totalLen * ratio} ${totalLen}"/>
+            <rect x="${minPt[0]-2.5}" y="${minPt[1]-10}" width="5" height="20" rx="2.5" fill="#ffe5a0"/>
+            <rect x="${maxPt[0]-2.5}" y="${maxPt[1]-10}" width="5" height="20" rx="2.5" fill="#ffe5a0"/>
+            <text x="${minPt[0]}" y="70" text-anchor="middle" font-size="11" fill="var(--muted)" font-weight="700">${fmtNum(minG)}</text>
+            <text x="${maxPt[0]}" y="70" text-anchor="middle" font-size="11" fill="var(--muted)" font-weight="700">${fmtNum(maxG)}</text>
+          </svg>
+        </div>
+      `;
+    }
+
+    function renderWeightChart(weights, target) {
+      if (!weights.length) return '<p class="muted" style="text-align:center;padding:24px 0;">Aún no hay pesajes sincronizados.</p>';
+      const vals = weights.map(w => Number(w.weight_kg));
+      if (target) vals.push(target);
+      const rawMin = Math.min(...vals), rawMax = Math.max(...vals);
+      const spread = Math.max(1.5, rawMax - rawMin);
+      const minV = rawMin - spread * 0.18, maxV = rawMax + spread * 0.18;
+      const W = 600, H = 190, L = 46, R = 16, T = 22, B = 24;
+      const cw = W - L - R, ch = H - T - B;
+      const xFor = i => weights.length === 1 ? L + cw / 2 : L + cw * (i / (weights.length - 1));
+      const yFor = v => T + ch * (1 - (v - minV) / (maxV - minV));
+      const path = weights.map((w, i) => `${i === 0 ? 'M' : 'L'} ${xFor(i)} ${yFor(Number(w.weight_kg))}`).join(' ');
+      const area = `${path} L ${xFor(weights.length - 1)} ${T + ch} L ${xFor(0)} ${T + ch} Z`;
+      const targetLine = target ? `<line x1="${L}" x2="${W - R}" y1="${yFor(target)}" y2="${yFor(target)}" stroke="#059669" stroke-width="1.8" stroke-dasharray="6 4"/>` : '';
+      const dots = weights.map((w, i) => {
+        const x = xFor(i), y = yFor(Number(w.weight_kg));
+        const show = weights.length <= 8 || i === 0 || i === weights.length - 1;
+        return `<circle cx="${x}" cy="${y}" r="4.5" fill="#8b5cf6"/><circle cx="${x}" cy="${y}" r="2" fill="#fff"/>${show ? `<text x="${x}" y="${y-10}" text-anchor="middle" font-size="11" font-weight="800" fill="var(--text)">${Number(w.weight_kg).toFixed(1)}</text>` : ''}`;
+      }).join('');
+      return `
+        <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;">
+          <line x1="${L}" x2="${W-R}" y1="${yFor(minV)}" y2="${yFor(minV)}" stroke="var(--border)"/>
+          <line x1="${L}" x2="${W-R}" y1="${yFor((minV+maxV)/2)}" y2="${yFor((minV+maxV)/2)}" stroke="var(--border)"/>
+          <line x1="${L}" x2="${W-R}" y1="${yFor(maxV)}" y2="${yFor(maxV)}" stroke="var(--border)"/>
+          <text x="2" y="${yFor(maxV)+4}" font-size="10" fill="var(--muted)">${maxV.toFixed(1)}</text>
+          <text x="2" y="${yFor(minV)+4}" font-size="10" fill="var(--muted)">${minV.toFixed(1)}</text>
+          ${targetLine}
+          ${weights.length > 1 ? `<path d="${area}" fill="rgba(139,92,246,0.16)"/><path d="${path}" fill="none" stroke="#8b5cf6" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>` : ''}
+          ${dots}
+          <text x="${L}" y="${H-4}" font-size="10" fill="var(--muted)">${weights[0].metric_date}</text>
+          <text x="${W-R}" y="${H-4}" text-anchor="end" font-size="10" fill="var(--muted)">${weights[weights.length-1].metric_date}</text>
+        </svg>
+      `;
+    }
+
+    function render() {
+      const todayKey = toDateKey(new Date());
+      document.getElementById('day-label').textContent = formatShortDate(state.selectedDate);
+      document.getElementById('go-today-btn').classList.toggle('hidden', state.selectedDate === todayKey);
+
+      const d = state.selectedDate;
+      const body = bodyForDate(d);
+      const mindGoals = goalsForDate(state.data.mind_daily_goals || [], state.data.mind_goal_logs || [], d);
+      const spiritItems = goalsForDate(state.data.spirit_items || [], state.data.spirit_goal_logs || [], d);
+      const mindDone = mindGoals.filter(g => isDoneOn(state.data.mind_goal_logs || [], g.id, d)).length;
+      const spiritDone = spiritItems.filter(g => isDoneOn(state.data.spirit_goal_logs || [], g.id, d)).length;
+      const fitiaOk = body.calories_goal > 0 && body.calories_consumed >= Math.round(body.calories_goal * 0.9) && body.calories_consumed <= Math.round(body.calories_goal * 1.1);
+      const actOk = (body.workouts_count || 0) > 0 || !!body.activity_name;
+      const stepsOk = (body.watch_steps || 0) > state.stepGoal;
+      const bodyDone = [fitiaOk, actOk, stepsOk].filter(Boolean).length;
+      const el = document.getElementById('content');
+
+      if (state.tab === 'hoy') {
+        el.innerHTML = `
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+              <span class="badge body">❤️ Cuerpo</span>
+              <span class="muted" style="font-weight:700;">${bodyDone}/3 parámetros</span>
+            </div>
+            <div class="grid-3">
+              <div class="stat-box"><div class="lbl">Fitia</div><div class="val">${body.calories_goal ? `${fmtNum(body.calories_consumed)} / ${fmtNum(body.calories_goal)}` : '--'}</div></div>
+              <div class="stat-box"><div class="lbl">Actividad</div><div class="val">${actOk ? 'OK' : '--'}</div></div>
+              <div class="stat-box"><div class="lbl">Pasos reloj</div><div class="val">${body.watch_steps > 0 ? fmtNum(body.watch_steps) : '--'}</div></div>
+            </div>
+          </div>
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <span class="badge mind">⚡ Mente</span>
+              <span class="muted" style="font-weight:700;">${mindDone}/${mindGoals.length} metas</span>
+            </div>
+            ${mindGoals.length ? mindGoals.map(g => {
+              const done = isDoneOn(state.data.mind_goal_logs || [], g.id, d);
+              return `<div class="goal-row"><div class="check ${done ? 'done-mind' : ''}" onclick="toggleGoal('mind','${g.id}')">${done ? '✓' : ''}</div><div class="goal-title ${done ? 'done' : ''}">${escapeHtml(g.title)}</div><div class="goal-cat">${escapeHtml(g.category)}</div></div>`;
+            }).join('') : '<p class="muted">Sin metas de Mente para este día.</p>'}
+          </div>
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <span class="badge spirit">✨ Espíritu</span>
+              <span class="muted" style="font-weight:700;">${spiritDone}/${spiritItems.length} metas</span>
+            </div>
+            ${spiritItems.length ? spiritItems.map(g => {
+              const done = isDoneOn(state.data.spirit_goal_logs || [], g.id, d);
+              return `<div class="goal-row"><div class="check ${done ? 'done-spirit' : ''}" onclick="toggleGoal('spirit','${g.id}')">${done ? '✓' : ''}</div><div class="goal-title ${done ? 'done' : ''}">${escapeHtml(g.title)}</div><div class="goal-cat">${escapeHtml(g.category)}</div></div>`;
+            }).join('') : '<p class="muted">Sin metas de Espíritu para este día.</p>'}
+          </div>
+        `;
+      } else if (state.tab === 'cuerpo') {
+        el.innerHTML = `
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span class="badge body">❤️ Déficit calórico</span>
+              <button onclick="fetchFitia('${d}')">↻ Fitia</button>
+            </div>
+            ${renderArcSvg(body.calories_consumed, body.calories_goal)}
+          </div>
+          <div class="card">
+            <span class="badge body">Actividad</span>
+            <p style="font-size:16px;font-weight:700;margin:10px 0 4px;">${actOk ? escapeHtml(body.activity_name || 'Actividad registrada') : 'Sin actividad registrada este día.'}</p>
+            <p class="muted" style="margin:0;">Sincronización directa desde Apple Salud / Huawei solo en iPhone.</p>
+          </div>
+          <div class="card">
+            <span class="badge body">Pasos</span>
+            <p style="font-size:20px;font-weight:800;margin:10px 0 4px;">${fmtNum(body.watch_steps)} / ${fmtNum(state.stepGoal)} pasos</p>
+            <div class="bar-track"><div class="bar-fill" style="width:${Math.min(100, (body.watch_steps / state.stepGoal) * 100)}%;background:${stepsOk ? '#059669' : '#e11d64'};"></div></div>
+          </div>
+        `;
+      } else if (state.tab === 'mente' || state.tab === 'espiritu') {
+        const isMind = state.tab === 'mente';
+        const list = isMind ? mindGoals : spiritItems;
+        const logs = isMind ? (state.data.mind_goal_logs || []) : (state.data.spirit_goal_logs || []);
+        const doneClass = isMind ? 'done-mind' : 'done-spirit';
+        el.innerHTML = `
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <span class="badge ${isMind ? 'mind' : 'spirit'}">${isMind ? '⚡ Mente' : '✨ Espíritu'} · ${list.filter(g => isDoneOn(logs, g.id, d)).length}/${list.length}</span>
+            </div>
+            ${list.length ? list.map(g => {
+              const done = isDoneOn(logs, g.id, d);
+              return `<div class="goal-row"><div class="check ${done ? doneClass : ''}" onclick="toggleGoal('${isMind ? 'mind' : 'spirit'}','${g.id}')">${done ? '✓' : ''}</div><div class="goal-title ${done ? 'done' : ''}">${escapeHtml(g.title)}</div><div class="goal-cat">${escapeHtml(g.category)}</div></div>`;
+            }).join('') : `<p class="muted">Sin ítems cargados para este día.</p>`}
+            <div class="form-row">
+              <input id="new-${isMind ? 'mind' : 'spirit'}-title" type="text" placeholder="Nueva meta para este día..." />
+              <input id="new-${isMind ? 'mind' : 'spirit'}-cat" type="text" placeholder="Categoría" style="max-width:150px;" value="General" />
+              <button class="${isMind ? 'primary' : 'primary-spirit'}" onclick="addGoal('${isMind ? 'mind' : 'spirit'}')">Agregar</button>
+            </div>
+          </div>
+        `;
+      } else if (state.tab === 'metricas') {
+        const weights = (state.data.body_daily_metrics || [])
+          .filter(m => m.weight_kg != null)
+          .sort((a, b) => a.metric_date.localeCompare(b.metric_date));
+        const latest = weights[weights.length - 1];
+        const t = state.weightGoal.target;
+        const c = state.weightGoal.checkup;
+        let diffText = 'Sin configurar';
+        if (t != null && latest) {
+          const rem = Number(latest.weight_kg) - t;
+          diffText = Math.abs(rem) < 0.05 ? '¡Objetivo alcanzado!' : (rem > 0 ? `Faltan ${rem.toFixed(1)} kg` : `${Math.abs(rem).toFixed(1)} kg por debajo`);
+        }
+        el.innerHTML = `
+          <div class="card">
+            <span class="badge metrics">📈 Último pesaje</span>
+            <div style="font-size:34px;font-weight:900;margin:8px 0 4px;">${latest ? `${Number(latest.weight_kg).toFixed(1)} kg` : '--'}</div>
+            <div class="muted">${latest ? `Registrado el ${latest.metric_date}` : 'Cargá pesajes desde la app en iPhone y sincronizá.'}</div>
+          </div>
+          <div class="card">
+            <div style="font-weight:800;margin-bottom:10px;">Objetivo y fecha de control</div>
+            <div class="grid-3">
+              <div class="stat-box"><div class="lbl">Peso objetivo</div><div class="val">${t != null ? `${t} kg` : '--'}</div><div class="muted">${diffText}</div></div>
+              <div class="stat-box"><div class="lbl">Fecha de control</div><div class="val">${c || '--'}</div></div>
+              <div class="stat-box"><div class="lbl">Pesajes</div><div class="val">${weights.length}</div></div>
+            </div>
+            <div class="form-row">
+              <input id="wg-target" type="number" step="0.1" placeholder="Peso objetivo (kg)" value="${t ?? ''}" />
+              <input id="wg-checkup" type="date" value="${c || ''}" />
+              <button class="primary-metrics" onclick="saveWeightGoalWeb()">Guardar</button>
+            </div>
+          </div>
+          <div class="card">
+            <div style="font-weight:800;margin-bottom:10px;">Evolución de peso</div>
+            ${renderWeightChart(weights, t)}
+          </div>
+        `;
+      }
+    }
+
+    initTheme();
+    if (state.token) {
+      showApp();
+    } else {
+      document.getElementById('login-view').classList.remove('hidden');
+      initGoogleBtn();
+    }
+  </script>
+</body>
+</html>

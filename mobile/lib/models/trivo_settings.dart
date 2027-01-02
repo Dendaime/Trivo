@@ -17,6 +17,8 @@ class TrivoSettings {
     this.spiritReminderTimes = const ['21:00'],
     this.lastAwardedSilverDateKey = '',
     this.lastAwardedGoldDateKey = '',
+    this.targetWeightKg,
+    this.weightCheckupDateKey,
     this.vercelApiUrl = '',
     this.vercelApiToken = '',
     this.userEmail = '',
@@ -55,6 +57,10 @@ class TrivoSettings {
   final List<String> spiritReminderTimes;
   final String lastAwardedSilverDateKey;
   final String lastAwardedGoldDateKey;
+  final double? targetWeightKg;
+
+  /// Format: YYYY-MM-DD in local device timezone.
+  final String? weightCheckupDateKey;
   final String vercelApiUrl;
   final String vercelApiToken;
   final String userEmail;
@@ -95,6 +101,10 @@ class TrivoSettings {
     List<String>? spiritReminderTimes,
     String? lastAwardedSilverDateKey,
     String? lastAwardedGoldDateKey,
+    double? targetWeightKg,
+    bool clearTargetWeight = false,
+    String? weightCheckupDateKey,
+    bool clearWeightCheckupDate = false,
     String? vercelApiUrl,
     String? vercelApiToken,
     String? userEmail,
@@ -120,6 +130,11 @@ class TrivoSettings {
           lastAwardedSilverDateKey ?? this.lastAwardedSilverDateKey,
       lastAwardedGoldDateKey:
           lastAwardedGoldDateKey ?? this.lastAwardedGoldDateKey,
+      targetWeightKg:
+          clearTargetWeight ? null : (targetWeightKg ?? this.targetWeightKg),
+      weightCheckupDateKey: clearWeightCheckupDate
+          ? null
+          : (weightCheckupDateKey ?? this.weightCheckupDateKey),
       vercelApiUrl: vercelApiUrl ?? this.vercelApiUrl,
       vercelApiToken: vercelApiToken ?? this.vercelApiToken,
       userEmail: userEmail ?? this.userEmail,
@@ -144,6 +159,8 @@ class TrivoSettings {
         'spirit_reminder_times': spiritReminderTimes,
         'last_awarded_silver_date': lastAwardedSilverDateKey,
         'last_awarded_gold_date': lastAwardedGoldDateKey,
+        'target_weight_kg': targetWeightKg,
+        'weight_checkup_date_key': weightCheckupDateKey,
         'vercel_api_url': vercelApiUrl,
         'vercel_api_token': vercelApiToken,
         'user_email': userEmail,
@@ -182,6 +199,7 @@ class TrivoSettings {
       (m) => m.name == modeName,
       orElse: () => ThemeMode.system,
     );
+    final rawCheckup = (json['weight_checkup_date_key'] as String?)?.trim();
     return TrivoSettings(
       themeMode: mode,
       dailyStepGoal: (json['daily_step_goal'] as num?)?.toInt() ?? 11000,
@@ -213,6 +231,9 @@ class TrivoSettings {
           (json['last_awarded_silver_date'] as String?) ?? '',
       lastAwardedGoldDateKey:
           (json['last_awarded_gold_date'] as String?) ?? '',
+      targetWeightKg: (json['target_weight_kg'] as num?)?.toDouble(),
+      weightCheckupDateKey:
+          (rawCheckup != null && rawCheckup.isNotEmpty) ? rawCheckup : null,
       vercelApiUrl: (json['vercel_api_url'] as String?) ?? '',
       vercelApiToken: (json['vercel_api_token'] as String?) ?? '',
       userEmail: (json['user_email'] as String?) ?? '',
