@@ -587,7 +587,9 @@ class _FitiaPillarCard extends StatelessWidget {
               ],
             ),
           ],
-          if (metric.hasMacros) ...[
+          if (metric.proteinG != null ||
+              metric.carbsG != null ||
+              metric.fatG != null) ...[
             const SizedBox(height: 14),
             Row(
               children: [
