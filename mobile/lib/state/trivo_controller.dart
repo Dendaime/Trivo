@@ -88,10 +88,18 @@ class TrivoController extends ChangeNotifier {
   TrivoSettings get settings => _settings;
   List<BodyDailyMetric> get bodyMetrics => List.unmodifiable(_bodyMetrics);
 
-  /// Returns all active Mind goals strictly belonging to [dateKey].
-  List<MindDailyGoal> mindGoalsForDate(String dateKey) =>
-      _mindGoals.where((g) => g.isActive && g.dateKey == dateKey).toList()
-        ..sort((a, b) => a.position.compareTo(b.position));
+  /// Returns all active Mind goals strictly belonging to [dateKey],
+  /// plus any legacy goal that has a completed log explicitly recorded on [dateKey].
+  List<MindDailyGoal> mindGoalsForDate(String dateKey) {
+    final loggedIds = _mindLogs
+        .where((l) => l.dateKey == dateKey && l.completed)
+        .map((l) => l.goalId)
+        .toSet();
+    return _mindGoals
+        .where((g) => g.isActive && (g.dateKey == dateKey || loggedIds.contains(g.id)))
+        .toList()
+      ..sort((a, b) => a.position.compareTo(b.position));
+  }
 
   /// Mind goals for the currently selected day (defaults to today).
   List<MindDailyGoal> get activeMindGoals => mindGoalsForDate(selectedDateKey);
@@ -99,10 +107,18 @@ class TrivoController extends ChangeNotifier {
   List<MindDailyGoal> get allMindGoals => List.unmodifiable(_mindGoals);
   List<MindGoalLog> get mindLogs => List.unmodifiable(_mindLogs);
 
-  /// Returns all active Spirit items strictly belonging to [dateKey].
-  List<SpiritItem> spiritItemsForDate(String dateKey) =>
-      _spiritItems.where((i) => i.isActive && i.dateKey == dateKey).toList()
-        ..sort((a, b) => a.position.compareTo(b.position));
+  /// Returns all active Spirit items strictly belonging to [dateKey],
+  /// plus any legacy item that has a completed log explicitly recorded on [dateKey].
+  List<SpiritItem> spiritItemsForDate(String dateKey) {
+    final loggedIds = _spiritLogs
+        .where((l) => l.dateKey == dateKey && l.completed)
+        .map((l) => l.goalId)
+        .toSet();
+    return _spiritItems
+        .where((i) => i.isActive && (i.dateKey == dateKey || loggedIds.contains(i.id)))
+        .toList()
+      ..sort((a, b) => a.position.compareTo(b.position));
+  }
 
   /// Spirit items for the currently selected day (defaults to today).
   List<SpiritItem> get activeSpiritItems => spiritItemsForDate(selectedDateKey);
