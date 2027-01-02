@@ -590,44 +590,6 @@ class _FitiaPillarCard extends StatelessWidget {
               barColor: barColor,
             ),
           ],
-          if (metric.proteinG != null ||
-              metric.carbsG != null ||
-              metric.fatG != null) ...[
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: _MacroMiniBar(
-                    label: 'Proteínas',
-                    value: metric.proteinG ?? 0,
-                    goal: metric.proteinGoalG,
-                    color: (metric.proteinGoalG != null &&
-                            (metric.proteinG ?? 0) >= metric.proteinGoalG!)
-                        ? const Color(0xFF16C65B)
-                        : const Color(0xFFF5B700),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: _MacroMiniBar(
-                    label: 'Carbs',
-                    value: metric.carbsG ?? 0,
-                    goal: metric.carbsGoalG,
-                    color: const Color(0xFFF5B700),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: _MacroMiniBar(
-                    label: 'Grasas',
-                    value: metric.fatG ?? 0,
-                    goal: metric.fatGoalG,
-                    color: const Color(0xFFF5B700),
-                  ),
-                ),
-              ],
-            ),
-          ],
         ],
       ),
     );
