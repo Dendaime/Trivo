@@ -123,28 +123,32 @@ class _MedalCelebrationDialogState extends State<MedalCelebrationDialog>
         child: AnimatedBuilder(
           animation: _controller,
           builder: (context, _) {
+            final shimmer =
+                ((_controller.value - 0.32) / 0.58).clamp(0.0, 1.0);
             return Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 SizedBox(
-                  width: 170,
-                  height: 170,
+                  width: 210,
+                  height: 210,
                   child: Stack(
                     alignment: Alignment.center,
                     children: [
                       CustomPaint(
-                        size: const Size.square(170),
+                        size: const Size.square(210),
                         painter: _MedalBurstPainter(
                           progress: _burst.value,
                           isGold: isGold,
                         ),
                       ),
                       Transform.scale(
-                        scale: _scale.value.clamp(0.0, 1.35),
+                        scale: _scale.value.clamp(0.0, 1.3),
                         child: TrivoGoldMedal(
                           unlocked: isGold,
                           progress: 1.0,
-                          size: 108,
+                          size: 158,
+                          shimmerProgress:
+                              _controller.value >= 0.32 ? shimmer : null,
                         ),
                       ),
                     ],

@@ -35,6 +35,7 @@ const bodyMetricSchema = z.object({
 const dailyGoalSchema = z.object({
   id: z.string().min(1).max(128),
   title: z.string().min(1).max(200),
+  date_key: z.string().regex(dateKeyRegex).optional(),
   category: z.string().max(60).default('General'),
   position: z.number().int().default(0),
   is_active: z.boolean().default(true),

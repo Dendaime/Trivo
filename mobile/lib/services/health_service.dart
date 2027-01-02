@@ -8,30 +8,41 @@ class HealthSyncResult {
     required this.message,
     this.metrics = const [],
     this.authorized = false,
+    this.todaySourceBreakdown = const {},
   });
 
   final bool success;
   final String message;
   final List<BodyDailyMetric> metrics;
   final bool authorized;
+
+  /// Map of `"sourceName" -> steps` observed today (diagnostic).
+  final Map<String, int> todaySourceBreakdown;
 }
 
 /// Reads biometric & activity metrics from Apple Health (HealthKit) on iOS.
-/// Specifically distinguishes steps & workouts written by Huawei Health / watch
-/// from built-in iPhone step counts, while reporting all detected sources so
-/// the user can verify Huawei Health sharing directly on device.
+/// Specifically extracts steps & workouts written by Huawei Health / watch
+/// strictly excluding built-in iPhone step counts.
 class HealthKitService {
   final Health _health = Health();
   bool _configured = false;
 
-  static const List<HealthDataType> _readTypes = [
+  static const List<HealthDataType> _stepTypes = [
+    HealthDataType.STEPS,
+  ];
+
+  static const List<HealthDataType> _otherTypes = [
     HealthDataType.WEIGHT,
     HealthDataType.BODY_FAT_PERCENTAGE,
     HealthDataType.BODY_MASS_INDEX,
-    HealthDataType.STEPS,
     HealthDataType.ACTIVE_ENERGY_BURNED,
     HealthDataType.DIETARY_ENERGY_CONSUMED,
     HealthDataType.WORKOUT,
+  ];
+
+  static const List<HealthDataType> _readTypes = [
+    ..._stepTypes,
+    ..._otherTypes,
   ];
 
   bool get isSupportedOnCurrentPlatform =>
@@ -43,6 +54,29 @@ class HealthKitService {
     _configured = true;
   }
 
+  /// Normalizes strings for resilient matching across Spanish/English source names.
+  static String _norm(String value) => value.trim().toLowerCase();
+
+  /// Returns true when the HealthKit sample comes from the iPhone itself
+  /// rather than an external watch/companion app like Huawei Health.
+  static bool isIPhoneSource({
+    required String sourceName,
+    required String sourceId,
+  }) {
+    final name = _norm(sourceName);
+    final id = _norm(sourceId);
+    if (name.contains('huawei') ||
+        id.contains('huawei') ||
+        name.contains('hihonor') ||
+        id.contains('honor')) {
+      return false;
+    }
+    return id.startsWith('com.apple.health.') ||
+        name == 'iphone' ||
+        name.startsWith('iphone ') ||
+        name.contains('iphone de ');
+  }
+
   /// Checks whether a HealthKit sample originates from the target watch source
   /// (defaults to Huawei Health, explicitly excluding built-in iPhone counters).
   static bool matchesWatchSource({
@@ -50,26 +84,35 @@ class HealthKitService {
     required String sourceId,
     required String preferredSource,
   }) {
-    final name = sourceName.toLowerCase();
-    final id = sourceId.toLowerCase();
-    final pref = preferredSource.trim().toLowerCase();
-
-    // Never treat the iPhone's own step counter as watch steps.
-    final isApplePhone = id.startsWith('com.apple.health.') ||
-        name == 'iphone' ||
-        name.startsWith('iphone ');
-    if (isApplePhone && (pref.isEmpty || pref == 'huawei')) {
+    if (isIPhoneSource(sourceName: sourceName, sourceId: sourceId)) {
       return false;
     }
 
-    if (pref.isNotEmpty) {
-      return name.contains(pref) || id.contains(pref);
+    final name = _norm(sourceName);
+    final id = _norm(sourceId);
+    final pref = _norm(preferredSource);
+
+    // If preferred source accidentally references iPhone, still reject iPhone
+    // and match Huawei Health / watch sources only.
+    final effectivePref =
+        pref.isEmpty || pref.contains('iphone') ? 'huawei' : pref;
+
+    if (name.contains(effectivePref) || id.contains(effectivePref)) {
+      return true;
     }
 
-    return name.contains('huawei') ||
-        id.contains('huawei') ||
-        name.contains('watch') ||
-        name.contains('hihonor');
+    // Resilient fallback when Huawei Health exposes localized / device names.
+    if (effectivePref.contains('huawei')) {
+      return name.contains('huawei') ||
+          id.contains('huawei') ||
+          name.contains('salud de huawei') ||
+          name.contains('hihonor') ||
+          id.contains('hihonor') ||
+          name.contains('honor') ||
+          name.contains('gt ');
+    }
+
+    return false;
   }
 
   static String _labelForWorkout(HealthWorkoutActivityType type) {
@@ -101,7 +144,59 @@ class HealthKitService {
     }
   }
 
+  /// Sums step samples strictly from a single source while deduplicating exact
+  /// retries and avoiding cross-source dropping (e.g., iPhone vs Huawei Health).
+  static int _sumSingleSourceSteps(List<HealthDataPoint> samples) {
+    if (samples.isEmpty) return 0;
+
+    // Deduplicate identical intervals from the same source, keeping max value.
+    final byInterval = <String, _StepInterval>{};
+    for (final p in samples) {
+      final value = p.value;
+      if (value is! NumericHealthValue) continue;
+      final n = value.numericValue.round();
+      if (n <= 0) continue;
+
+      final fromMs = p.dateFrom.toUtc().millisecondsSinceEpoch;
+      final toMs = p.dateTo.toUtc().millisecondsSinceEpoch;
+      final key = '$fromMs-$toMs';
+      final existing = byInterval[key];
+      if (existing == null || n > existing.steps) {
+        byInterval[key] = _StepInterval(
+          fromMs: fromMs,
+          toMs: toMs,
+          steps: n,
+        );
+      }
+    }
+
+    if (byInterval.isEmpty) return 0;
+
+    final intervals = byInterval.values.toList()
+      ..sort((a, b) {
+        final c = a.fromMs.compareTo(b.fromMs);
+        if (c != 0) return c;
+        return b.toMs.compareTo(a.toMs);
+      });
+
+    // If a source wrote a huge summary span (e.g. >= 10h) that completely covers
+    // smaller samples, prefer the summary rather than double counting.
+    final accepted = <_StepInterval>[];
+    for (final item in intervals) {
+      final contained = accepted.any(
+        (prev) => item.fromMs >= prev.fromMs && item.toMs <= prev.toMs,
+      );
+      if (!contained) {
+        accepted.add(item);
+      }
+    }
+
+    return accepted.fold<int>(0, (sum, item) => sum + item.steps);
+  }
+
   /// Requests Apple Health read permissions and fetches the last [days] days.
+  /// Queries STEPS per-day independently so cross-source deduplication or errors
+  /// in other HealthKit types can never zero out Huawei watch steps.
   Future<HealthSyncResult> syncRecentDays({
     int days = 7,
     String preferredStepSource = 'huawei',
@@ -118,8 +213,10 @@ class HealthKitService {
     try {
       await _ensureConfigured();
 
-      final permissions =
-          List<HealthDataAccess>.filled(_readTypes.length, HealthDataAccess.READ);
+      final permissions = List<HealthDataAccess>.filled(
+        _readTypes.length,
+        HealthDataAccess.READ,
+      );
       final authorized = await _health.requestAuthorization(
         _readTypes,
         permissions: permissions,
@@ -135,15 +232,9 @@ class HealthKitService {
       }
 
       final now = DateTime.now();
-      final startOfWindow = DateTime(now.year, now.month, now.day)
-          .subtract(Duration(days: days - 1));
-
-      final rawPoints = await _health.getHealthDataFromTypes(
-        types: _readTypes,
-        startTime: startOfWindow,
-        endTime: now,
-      );
-      final points = _health.removeDuplicates(rawPoints);
+      final todayStart = DateTime(now.year, now.month, now.day);
+      final startOfWindow = todayStart.subtract(Duration(days: days - 1));
+      final todayKey = formatDateKey(todayStart);
 
       final Map<String, _DayAccumulator> buckets = {};
       for (var i = 0; i < days; i++) {
@@ -152,95 +243,151 @@ class HealthKitService {
         buckets[key] = _DayAccumulator(date: day);
       }
 
-      // Total Apple Health steps (diagnostic reference, includes iPhone).
+      final globalSources = <String>{};
+      final todaySourceBreakdown = <String, int>{};
+
+      // 1. Query STEPS independently per day (avoids plugin caps & cross-source drops).
       for (final entry in buckets.entries) {
         final dayStart = entry.value.date;
-        final dayEnd = dayStart.add(const Duration(days: 1)).isAfter(now)
-            ? now
-            : dayStart.add(const Duration(days: 1));
+        final nextDay = dayStart.add(const Duration(days: 1));
+        final dayEnd = nextDay.isAfter(now) ? now : nextDay;
+
         try {
           entry.value.steps =
               await _health.getTotalStepsInInterval(dayStart, dayEnd);
         } catch (_) {
-          // Fall back below if aggregate query fails.
+          // Diagnostic aggregate only.
+        }
+
+        try {
+          final dayStepSamples = await _health.getHealthDataFromTypes(
+            types: _stepTypes,
+            startTime: dayStart,
+            endTime: dayEnd,
+          );
+
+          // Group raw samples strictly by sourceName so iPhone samples NEVER
+          // shadow or deduplicate Huawei Health samples.
+          final bySource = <String, List<HealthDataPoint>>{};
+          final sourceIdsByName = <String, String>{};
+          for (final p in dayStepSamples) {
+            final srcName = p.sourceName.trim().isNotEmpty
+                ? p.sourceName.trim()
+                : (p.sourceId.trim().isNotEmpty ? p.sourceId.trim() : 'Desconocida');
+            bySource.putIfAbsent(srcName, () => []).add(p);
+            sourceIdsByName.putIfAbsent(srcName, () => p.sourceId.trim());
+            globalSources.add(srcName);
+            entry.value.detectedSources.add(srcName);
+          }
+
+          int fallbackTotal = 0;
+          int matchedWatchTotal = 0;
+          String? matchedWatchSource;
+
+          for (final srcEntry in bySource.entries) {
+            final srcName = srcEntry.key;
+            final srcId = sourceIdsByName[srcName] ?? '';
+            final srcSteps = _sumSingleSourceSteps(srcEntry.value);
+            if (srcSteps <= 0) continue;
+
+            if (srcSteps > fallbackTotal) {
+              fallbackTotal = srcSteps;
+            }
+
+            if (entry.key == todayKey) {
+              todaySourceBreakdown[srcName] = srcSteps;
+            }
+
+            if (matchesWatchSource(
+              sourceName: srcName,
+              sourceId: srcId,
+              preferredSource: preferredStepSource,
+            )) {
+              // Keep the highest single watch source count (avoids double-counting
+              // if both "Salud de Huawei" and a watch alias report the same day).
+              if (srcSteps > matchedWatchTotal) {
+                matchedWatchTotal = srcSteps;
+                matchedWatchSource = srcName;
+              }
+            }
+          }
+
+          entry.value.fallbackSteps = fallbackTotal;
+          entry.value.watchSteps = matchedWatchTotal;
+          entry.value.watchStepSource = matchedWatchSource;
+          if (entry.value.steps == 0 && fallbackTotal > 0) {
+            entry.value.steps = fallbackTotal;
+          }
+        } catch (_) {
+          // Keep going for other days.
         }
       }
 
-      points.sort((a, b) => a.dateFrom.compareTo(b.dateFrom));
-      final globalSources = <String>{};
+      // 2. Query workouts & body metrics separately so any failure cannot block STEPS.
+      try {
+        final rawOther = await _health.getHealthDataFromTypes(
+          types: _otherTypes,
+          startTime: startOfWindow,
+          endTime: now,
+        );
+        final otherPoints = _health.removeDuplicates(rawOther)
+          ..sort((a, b) => a.dateFrom.compareTo(b.dateFrom));
 
-      for (final point in points) {
-        final key = formatDateKey(point.dateFrom);
-        final bucket = buckets[key];
-        if (bucket == null) continue;
+        for (final point in otherPoints) {
+          final key = formatDateKey(point.dateFrom.toLocal());
+          final bucket = buckets[key];
+          if (bucket == null) continue;
 
-        final value = point.value;
-        switch (point.type) {
-          case HealthDataType.WEIGHT:
-            if (value is NumericHealthValue) {
-              bucket.weightKg = value.numericValue.toDouble();
-            }
-          case HealthDataType.BODY_FAT_PERCENTAGE:
-            if (value is NumericHealthValue) {
-              final rawFat = value.numericValue.toDouble();
-              bucket.bodyFatPct = rawFat <= 1.0 ? rawFat * 100.0 : rawFat;
-            }
-          case HealthDataType.BODY_MASS_INDEX:
-            if (value is NumericHealthValue) {
-              bucket.bmi = value.numericValue.toDouble();
-            }
-          case HealthDataType.ACTIVE_ENERGY_BURNED:
-            if (value is NumericHealthValue) {
-              bucket.caloriesBurned += value.numericValue.round();
-            }
-          case HealthDataType.DIETARY_ENERGY_CONSUMED:
-            if (value is NumericHealthValue) {
-              bucket.caloriesConsumed += value.numericValue.round();
-            }
-          case HealthDataType.WORKOUT:
-            if (point.sourceName.isNotEmpty) {
-              globalSources.add(point.sourceName);
-              bucket.detectedSources.add(point.sourceName);
-            }
-            bucket.workoutsCount += 1;
-            final mins = point.dateTo.difference(point.dateFrom).inMinutes;
-            if (mins > 0) bucket.workoutMinutes += mins;
-
-            // Prefer Huawei workouts for displayed label/source when multiple exist.
-            final isPreferred = matchesWatchSource(
-              sourceName: point.sourceName,
-              sourceId: point.sourceId,
-              preferredSource: preferredStepSource,
-            );
-            if (isPreferred || bucket.activityName == null) {
-              final label = value is WorkoutHealthValue
-                  ? _labelForWorkout(value.workoutActivityType)
-                  : 'Entrenamiento';
-              bucket.activityName = label;
-              bucket.activitySource = point.sourceName;
-            }
-          case HealthDataType.STEPS:
-            if (point.sourceName.isNotEmpty) {
-              globalSources.add(point.sourceName);
-              bucket.detectedSources.add(point.sourceName);
-            }
-            if (value is NumericHealthValue) {
-              final n = value.numericValue.round();
-              if (bucket.steps == 0) {
-                bucket.fallbackSteps += n;
+          final value = point.value;
+          switch (point.type) {
+            case HealthDataType.WEIGHT:
+              if (value is NumericHealthValue) {
+                bucket.weightKg = value.numericValue.toDouble();
               }
-              if (matchesWatchSource(
+            case HealthDataType.BODY_FAT_PERCENTAGE:
+              if (value is NumericHealthValue) {
+                final rawFat = value.numericValue.toDouble();
+                bucket.bodyFatPct = rawFat <= 1.0 ? rawFat * 100.0 : rawFat;
+              }
+            case HealthDataType.BODY_MASS_INDEX:
+              if (value is NumericHealthValue) {
+                bucket.bmi = value.numericValue.toDouble();
+              }
+            case HealthDataType.ACTIVE_ENERGY_BURNED:
+              if (value is NumericHealthValue) {
+                bucket.caloriesBurned += value.numericValue.round();
+              }
+            case HealthDataType.DIETARY_ENERGY_CONSUMED:
+              if (value is NumericHealthValue) {
+                bucket.caloriesConsumed += value.numericValue.round();
+              }
+            case HealthDataType.WORKOUT:
+              if (point.sourceName.isNotEmpty) {
+                globalSources.add(point.sourceName);
+                bucket.detectedSources.add(point.sourceName);
+              }
+              bucket.workoutsCount += 1;
+              final mins = point.dateTo.difference(point.dateFrom).inMinutes;
+              if (mins > 0) bucket.workoutMinutes += mins;
+
+              final isPreferred = matchesWatchSource(
                 sourceName: point.sourceName,
                 sourceId: point.sourceId,
                 preferredSource: preferredStepSource,
-              )) {
-                bucket.watchSteps += n;
-                bucket.watchStepSource = point.sourceName;
+              );
+              if (isPreferred || bucket.activityName == null) {
+                final label = value is WorkoutHealthValue
+                    ? _labelForWorkout(value.workoutActivityType)
+                    : 'Entrenamiento';
+                bucket.activityName = label;
+                bucket.activitySource = point.sourceName;
               }
-            }
-          default:
-            break;
+            default:
+              break;
+          }
         }
+      } catch (_) {
+        // Non-fatal: steps were already collected independently.
       }
 
       final syncedAt = DateTime.now();
@@ -273,20 +420,20 @@ class HealthKitService {
       }).toList()
         ..sort((a, b) => b.dateKey.compareTo(a.dateKey));
 
-      final huaweiFound = sortedGlobalSources.any(
-        (s) => s.toLowerCase().contains(preferredStepSource.toLowerCase()),
-      );
-      final sourcesNote = sortedGlobalSources.isEmpty
-          ? 'No se encontraron fuentes de pasos/entrenos.'
-          : huaweiFound
-              ? 'Fuente detectada: ${sortedGlobalSources.join(", ")}.'
-              : 'Fuentes detectadas: ${sortedGlobalSources.join(", ")} (no aparece "$preferredStepSource").';
+      final breakdownText = todaySourceBreakdown.isEmpty
+          ? (sortedGlobalSources.isEmpty
+              ? 'No se encontraron fuentes de pasos hoy.'
+              : 'Fuentes detectadas: ${sortedGlobalSources.join(", ")}.')
+          : todaySourceBreakdown.entries
+              .map((e) => '${e.key}: ${e.value}')
+              .join(' · ');
 
       return HealthSyncResult(
         success: true,
         authorized: true,
         metrics: resultMetrics,
-        message: 'Sincronizado con Apple Salud. $sourcesNote',
+        todaySourceBreakdown: todaySourceBreakdown,
+        message: 'Apple Salud sincronizado. $breakdownText',
       );
     } catch (e) {
       return HealthSyncResult(
@@ -303,6 +450,18 @@ class HealthKitService {
     final d = dt.day.toString().padLeft(2, '0');
     return '$y-$m-$d';
   }
+}
+
+class _StepInterval {
+  const _StepInterval({
+    required this.fromMs,
+    required this.toMs,
+    required this.steps,
+  });
+
+  final int fromMs;
+  final int toMs;
+  final int steps;
 }
 
 class _DayAccumulator {

@@ -429,6 +429,7 @@ class MindScreen extends StatelessWidget {
                           await controller.addMindGoal(
                             title: titleCtrl.text,
                             category: selectedCategory,
+                            dateKey: controller.selectedDateKey,
                           );
                         } else {
                           await controller.updateMindGoal(

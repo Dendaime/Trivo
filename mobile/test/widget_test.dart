@@ -179,6 +179,59 @@ void main() {
       expect(roundTrip.activityName, 'Bicicleta fija');
       expect(roundTrip.isGoldMedalUnlocked(), isTrue);
     });
+
+    test('Mente and Espíritu items are completely independent per day', () async {
+      final controller = TrivoController(clock: () => DateTime(2027, 1, 2, 10));
+      await controller.initialize();
+
+      // Add on today (2027-01-02)
+      await controller.addMindGoal(title: 'Hoy mente', category: 'Enfoque');
+      await controller.addSpiritItem(title: 'Hoy espíritu', category: 'Descanso');
+      expect(controller.mindGoalsForDate('2027-01-02').length, 1);
+      expect(controller.spiritItemsForDate('2027-01-02').length, 1);
+
+      // Yesterday (2027-01-01) and tomorrow (2027-01-03) remain untouched
+      expect(controller.mindGoalsForDate('2027-01-01'), isEmpty);
+      expect(controller.spiritItemsForDate('2027-01-01'), isEmpty);
+      expect(controller.mindGoalsForDate('2027-01-03'), isEmpty);
+
+      // Add item on yesterday explicitly and edit it; today must remain unchanged
+      await controller.addMindGoal(
+        title: 'Ayer mente',
+        category: 'Enfoque',
+        dateKey: '2027-01-01',
+      );
+      final yesterdayGoal = controller.mindGoalsForDate('2027-01-01').single;
+      await controller.updateMindGoal(
+        id: yesterdayGoal.id,
+        title: 'Ayer editado',
+        category: 'Enfoque',
+      );
+      expect(controller.mindGoalsForDate('2027-01-01').single.title, 'Ayer editado');
+      expect(controller.mindGoalsForDate('2027-01-02').single.title, 'Hoy mente');
+    });
+
+    test('updating dailyStepGoal only applies from today forward (non-retroactive)', () async {
+      final controller = TrivoController(clock: () => DateTime(2027, 1, 2, 10));
+      await controller.initialize();
+
+      // Record 10,000 steps yesterday (below default 11,000 goal)
+      await controller.saveWatchStepsOn('2027-01-01', 10000);
+      expect(controller.bodyCompletedCountForDate('2027-01-01'), 0);
+
+      // Lower step goal to 8,000 today
+      await controller.updateSettings(
+        controller.settings.copyWith(dailyStepGoal: 8000),
+      );
+      await controller.saveWatchStepsOn('2027-01-02', 10000);
+
+      // Yesterday still evaluated against 11,000; today against 8,000
+      expect(controller.stepGoalForDate('2027-01-01'), 11000);
+      expect(controller.bodyCompletedCountForDate('2027-01-01'), 0);
+      expect(controller.stepGoalForDate('2027-01-02'), 8000);
+      expect(controller.bodyCompletedCountForDate('2027-01-02'), 1);
+      expect(controller.stepGoalForDate('2027-01-03'), 8000);
+    });
   });
 
   testWidgets('TrivoApp renders Hoy, redesigned 3-pillar Cuerpo, Mente, Espíritu, and Settings', (tester) async {
@@ -197,13 +250,14 @@ void main() {
     Navigator.of(tester.element(find.text('Calendario de logros'))).pop();
     await tester.pumpAndSettle();
 
-    // Navigate to Cuerpo (redesigned 3 mandatory pillars)
+    // Navigate to Cuerpo (redesigned 3 mandatory pillars with day navigator)
     await tester.tap(find.text('Cuerpo').last);
     await tester.pumpAndSettle();
     expect(find.text('Déficit calórico'), findsOneWidget);
     expect(find.text('Actividad'), findsWidgets);
     expect(find.text('Pasos'), findsWidgets);
-    expect(find.text('Conectar Fitia'), findsOneWidget);
+    expect(find.byTooltip('Día anterior'), findsOneWidget);
+    expect(find.text('Conectar Fitia'), findsNothing);
 
     // Navigate to Mente
     await tester.tap(find.text('Mente').last);

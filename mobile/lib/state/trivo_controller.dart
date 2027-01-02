@@ -88,23 +88,41 @@ class TrivoController extends ChangeNotifier {
   TrivoSettings get settings => _settings;
   List<BodyDailyMetric> get bodyMetrics => List.unmodifiable(_bodyMetrics);
 
-  List<MindDailyGoal> get activeMindGoals =>
-      _mindGoals.where((g) => g.isActive).toList()
+  /// Returns all active Mind goals strictly belonging to [dateKey].
+  List<MindDailyGoal> mindGoalsForDate(String dateKey) =>
+      _mindGoals.where((g) => g.isActive && g.dateKey == dateKey).toList()
         ..sort((a, b) => a.position.compareTo(b.position));
+
+  /// Mind goals for the currently selected day (defaults to today).
+  List<MindDailyGoal> get activeMindGoals => mindGoalsForDate(selectedDateKey);
+  List<MindDailyGoal> get todayMindGoals => mindGoalsForDate(todayKey);
   List<MindDailyGoal> get allMindGoals => List.unmodifiable(_mindGoals);
   List<MindGoalLog> get mindLogs => List.unmodifiable(_mindLogs);
 
-  List<SpiritItem> get activeSpiritItems =>
-      _spiritItems.where((i) => i.isActive).toList()
+  /// Returns all active Spirit items strictly belonging to [dateKey].
+  List<SpiritItem> spiritItemsForDate(String dateKey) =>
+      _spiritItems.where((i) => i.isActive && i.dateKey == dateKey).toList()
         ..sort((a, b) => a.position.compareTo(b.position));
+
+  /// Spirit items for the currently selected day (defaults to today).
+  List<SpiritItem> get activeSpiritItems => spiritItemsForDate(selectedDateKey);
+  List<SpiritItem> get todaySpiritItems => spiritItemsForDate(todayKey);
   List<SpiritItem> get spiritItems => List.unmodifiable(_spiritItems);
   List<SpiritGoalLog> get spiritLogs => List.unmodifiable(_spiritLogs);
 
-  int get mindMissingMinimum => max(0, minDailyGoals - activeMindGoals.length);
-  int get spiritMissingMinimum =>
-      max(0, minDailyGoals - activeSpiritItems.length);
+  int mindMissingMinimumForDate(String dateKey) =>
+      max(0, minDailyGoals - mindGoalsForDate(dateKey).length);
+  int spiritMissingMinimumForDate(String dateKey) =>
+      max(0, minDailyGoals - spiritItemsForDate(dateKey).length);
+
+  int get mindMissingMinimum => mindMissingMinimumForDate(selectedDateKey);
+  int get spiritMissingMinimum => spiritMissingMinimumForDate(selectedDateKey);
 
   DateTime? _selectedDate;
+  bool _isSyncingFitia = false;
+  final Set<String> _fetchedFitiaDates = {};
+
+  bool get isSyncingFitia => _isSyncingFitia;
 
   DateTime get today => _clock();
   String get todayKey => HealthKitService.formatDateKey(today);
@@ -114,11 +132,18 @@ class TrivoController extends ChangeNotifier {
   String get selectedDateKey => HealthKitService.formatDateKey(selectedDate);
   bool get isSelectedDateToday => selectedDateKey == todayKey;
 
+  int stepGoalForDate(String dateKey) => _settings.stepGoalForDate(dateKey);
+
   void selectDate(DateTime date) {
     final normalized = DateTime(date.year, date.month, date.day);
     final todayNorm = DateTime(today.year, today.month, today.day);
+    final nextKey = HealthKitService.formatDateKey(normalized);
+    final changed = nextKey != selectedDateKey;
     _selectedDate = (normalized == todayNorm) ? null : normalized;
     notifyListeners();
+    if (changed) {
+      _maybeAutoFetchFitiaForDate(nextKey);
+    }
   }
 
   void shiftSelectedDate(int days) {
@@ -129,6 +154,18 @@ class TrivoController extends ChangeNotifier {
     if (_selectedDate == null) return;
     _selectedDate = null;
     notifyListeners();
+    _maybeAutoFetchFitiaForDate(todayKey);
+  }
+
+  void _maybeAutoFetchFitiaForDate(String dateKey) {
+    // Only auto-fetch for dates up to today and avoid redundant fetches per session.
+    if (dateKey.compareTo(todayKey) > 0) return;
+    if (_fetchedFitiaDates.contains(dateKey)) return;
+    final baseUrl = _settings.vercelApiUrl.trim().isNotEmpty
+        ? _settings.vercelApiUrl.trim()
+        : TrivoConfig.apiBaseUrl;
+    if (baseUrl.isEmpty) return;
+    syncFitiaNutrition(dateKey: dateKey, silent: true);
   }
 
   void setAppInForeground(bool inForeground) {
@@ -195,16 +232,16 @@ class TrivoController extends ChangeNotifier {
   }
 
   double get todayBodyScore => todayBodyMetric.progressScore(
-        stepGoal: _settings.dailyStepGoal,
+        stepGoal: stepGoalForDate(todayKey),
         burnGoal: _settings.dailyBurnGoal,
       );
 
   int get todayBodyCompletedCount => todayBodyMetric.completedPillarsCount(
-        stepGoal: _settings.dailyStepGoal,
+        stepGoal: stepGoalForDate(todayKey),
       );
 
   bool get todayBodyGoldUnlocked => todayBodyMetric.isGoldMedalUnlocked(
-        stepGoal: _settings.dailyStepGoal,
+        stepGoal: stepGoalForDate(todayKey),
       );
 
   BodyDailyMetric? bodyMetricForDate(String dateKey) {
@@ -217,7 +254,7 @@ class TrivoController extends ChangeNotifier {
   int bodyCompletedCountForDate(String dateKey) {
     final m = bodyMetricForDate(dateKey);
     if (m == null) return 0;
-    return m.completedPillarsCount(stepGoal: _settings.dailyStepGoal);
+    return m.completedPillarsCount(stepGoal: stepGoalForDate(dateKey));
   }
 
   bool isBodyGoldOnDate(String dateKey) =>
@@ -227,13 +264,13 @@ class TrivoController extends ChangeNotifier {
       bodyCompletedCountForDate(dateKey) >= 2;
 
   bool isMind100OnDate(String dateKey) {
-    final total = activeMindGoals.length;
+    final total = mindGoalsForDate(dateKey).length;
     if (total == 0) return false;
     return _mindCompletedCountForDate(dateKey) >= total;
   }
 
   bool isSpirit100OnDate(String dateKey) {
-    final total = activeSpiritItems.length;
+    final total = spiritItemsForDate(dateKey).length;
     if (total == 0) return false;
     return _spiritCompletedCountForDate(dateKey) >= total;
   }
@@ -279,7 +316,7 @@ class TrivoController extends ChangeNotifier {
   int get todayMindCompletedCount => _mindCompletedCountForDate(todayKey);
 
   double get todayMindScore {
-    final total = activeMindGoals.length;
+    final total = todayMindGoals.length;
     if (total == 0) return 0.0;
     return (todayMindCompletedCount / total).clamp(0.0, 1.0);
   }
@@ -287,7 +324,7 @@ class TrivoController extends ChangeNotifier {
   int get todaySpiritCompletedCount => _spiritCompletedCountForDate(todayKey);
 
   double get todaySpiritScore {
-    final total = activeSpiritItems.length;
+    final total = todaySpiritItems.length;
     if (total == 0) return 0.0;
     return (todaySpiritCompletedCount / total).clamp(0.0, 1.0);
   }
@@ -296,23 +333,25 @@ class TrivoController extends ChangeNotifier {
       ((todayBodyScore + todayMindScore + todaySpiritScore) / 3.0)
           .clamp(0.0, 1.0);
 
-  // Selected-date metrics for day navigation in Hoy, Mente, and Espíritu.
+  // Selected-date metrics for day navigation in Hoy, Cuerpo, Mente, and Espíritu.
   BodyDailyMetric get selectedBodyMetric {
     return bodyMetricForDate(selectedDateKey) ??
         BodyDailyMetric(dateKey: selectedDateKey, updatedAt: selectedDate);
   }
 
+  int get selectedStepGoal => stepGoalForDate(selectedDateKey);
+
   double get selectedBodyScore => selectedBodyMetric.progressScore(
-        stepGoal: _settings.dailyStepGoal,
+        stepGoal: selectedStepGoal,
         burnGoal: _settings.dailyBurnGoal,
       );
 
   int get selectedBodyCompletedCount => selectedBodyMetric.completedPillarsCount(
-        stepGoal: _settings.dailyStepGoal,
+        stepGoal: selectedStepGoal,
       );
 
   bool get selectedBodyGoldUnlocked => selectedBodyMetric.isGoldMedalUnlocked(
-        stepGoal: _settings.dailyStepGoal,
+        stepGoal: selectedStepGoal,
       );
 
   bool get selectedSilverMedalUnlocked => isSilverMedalOnDate(selectedDateKey);
@@ -429,9 +468,13 @@ class TrivoController extends ChangeNotifier {
   Future<void> addMindGoal({
     required String title,
     String? category,
+    String? dateKey,
   }) async {
     final trimmed = title.trim();
     if (trimmed.isEmpty) return;
+    final targetDate = (dateKey != null && dateKey.trim().isNotEmpty)
+        ? dateKey.trim()
+        : selectedDateKey;
     final fallbackCat = _settings.mindCategories.isNotEmpty
         ? _settings.mindCategories.first
         : 'General';
@@ -439,13 +482,15 @@ class TrivoController extends ChangeNotifier {
         ? fallbackCat
         : category!.trim();
     final now = _clock();
-    final nextPos = activeMindGoals.isEmpty
+    final dayGoals = mindGoalsForDate(targetDate);
+    final nextPos = dayGoals.isEmpty
         ? 0
-        : activeMindGoals.map((g) => g.position).reduce(max) + 1;
+        : dayGoals.map((g) => g.position).reduce(max) + 1;
     _mindGoals.add(
       MindDailyGoal(
         id: _uuid.v4(),
         title: trimmed,
+        dateKey: targetDate,
         category: finalCat,
         position: nextPos,
         createdAt: now,
@@ -487,20 +532,21 @@ class TrivoController extends ChangeNotifier {
   }
 
   int get mindCurrentStreak => _computeStreak(
-        totalActive: activeMindGoals.length,
+        totalForDate: (k) => mindGoalsForDate(k).length,
         countForDate: _mindCompletedCountForDate,
       );
 
   List<DailyCompletionPoint> get mindLast7Days => _buildLast7Days(
-        totalActive: activeMindGoals.length,
+        totalForDate: (k) => mindGoalsForDate(k).length,
         countForDate: _mindCompletedCountForDate,
       );
 
   int _mindCompletedCountForDate(String dateKey) {
-    final activeIds = activeMindGoals.map((g) => g.id).toSet();
+    final dayIds = mindGoalsForDate(dateKey).map((g) => g.id).toSet();
+    if (dayIds.isEmpty) return 0;
     return _mindLogs
         .where((l) =>
-            l.dateKey == dateKey && l.completed && activeIds.contains(l.goalId))
+            l.dateKey == dateKey && l.completed && dayIds.contains(l.goalId))
         .length;
   }
 
@@ -553,9 +599,13 @@ class TrivoController extends ChangeNotifier {
   Future<void> addSpiritItem({
     required String title,
     String? category,
+    String? dateKey,
   }) async {
     final trimmed = title.trim();
     if (trimmed.isEmpty) return;
+    final targetDate = (dateKey != null && dateKey.trim().isNotEmpty)
+        ? dateKey.trim()
+        : selectedDateKey;
     final fallbackCat = _settings.spiritCategories.isNotEmpty
         ? _settings.spiritCategories.first
         : 'General';
@@ -563,13 +613,15 @@ class TrivoController extends ChangeNotifier {
         ? fallbackCat
         : category!.trim();
     final now = _clock();
-    final nextPos = activeSpiritItems.isEmpty
+    final dayItems = spiritItemsForDate(targetDate);
+    final nextPos = dayItems.isEmpty
         ? 0
-        : activeSpiritItems.map((g) => g.position).reduce(max) + 1;
+        : dayItems.map((g) => g.position).reduce(max) + 1;
     _spiritItems.add(
       SpiritItem(
         id: _uuid.v4(),
         title: trimmed,
+        dateKey: targetDate,
         category: finalCat,
         position: nextPos,
         createdAt: now,
@@ -611,35 +663,40 @@ class TrivoController extends ChangeNotifier {
   }
 
   int get spiritCurrentStreak => _computeStreak(
-        totalActive: activeSpiritItems.length,
+        totalForDate: (k) => spiritItemsForDate(k).length,
         countForDate: _spiritCompletedCountForDate,
       );
 
   List<DailyCompletionPoint> get spiritLast7Days => _buildLast7Days(
-        totalActive: activeSpiritItems.length,
+        totalForDate: (k) => spiritItemsForDate(k).length,
         countForDate: _spiritCompletedCountForDate,
       );
 
   int _spiritCompletedCountForDate(String dateKey) {
-    final activeIds = activeSpiritItems.map((g) => g.id).toSet();
+    final dayIds = spiritItemsForDate(dateKey).map((g) => g.id).toSet();
+    if (dayIds.isEmpty) return 0;
     return _spiritLogs
         .where((l) =>
-            l.dateKey == dateKey && l.completed && activeIds.contains(l.goalId))
+            l.dateKey == dateKey && l.completed && dayIds.contains(l.goalId))
         .length;
   }
 
   int _computeStreak({
-    required int totalActive,
+    required int Function(String dateKey) totalForDate,
     required int Function(String dateKey) countForDate,
   }) {
-    if (totalActive == 0) return 0;
     int streak = 0;
     final start = DateTime(today.year, today.month, today.day);
     for (var offset = 0; offset < 365; offset++) {
       final date = start.subtract(Duration(days: offset));
       final key = HealthKitService.formatDateKey(date);
+      final total = totalForDate(key);
+      if (total == 0) {
+        if (offset == 0) continue;
+        break;
+      }
       final done = countForDate(key);
-      final qualified = done >= (totalActive == 1 ? 1 : (totalActive / 2).ceil());
+      final qualified = done >= (total == 1 ? 1 : (total / 2).ceil());
       if (qualified) {
         streak++;
       } else if (offset == 0) {
@@ -652,7 +709,7 @@ class TrivoController extends ChangeNotifier {
   }
 
   List<DailyCompletionPoint> _buildLast7Days({
-    required int totalActive,
+    required int Function(String dateKey) totalForDate,
     required int Function(String dateKey) countForDate,
   }) {
     final base = DateTime(today.year, today.month, today.day);
@@ -663,7 +720,7 @@ class TrivoController extends ChangeNotifier {
         dateKey: key,
         date: date,
         completedCount: countForDate(key),
-        totalCount: totalActive,
+        totalCount: totalForDate(key),
       );
     });
   }
@@ -688,7 +745,7 @@ class TrivoController extends ChangeNotifier {
     notifyListeners();
 
     final result = await _healthService.syncRecentDays(
-      days: 7,
+      days: 14,
       preferredStepSource: _settings.preferredStepSource,
     );
     if (result.success && result.metrics.isNotEmpty) {
@@ -697,8 +754,16 @@ class TrivoController extends ChangeNotifier {
             _bodyMetrics.indexWhere((m) => m.dateKey == incoming.dateKey);
         if (existingIdx >= 0) {
           final existing = _bodyMetrics[existingIdx];
-          // Preserve manual Fitia override/goal/macros and manual activity when syncing HealthKit.
+          final hasManualSteps =
+              (existing.watchStepSource ?? '').startsWith('Manual');
+          // Preserve manual Fitia override/goal/macros, manual activity, and manual watch steps.
           _bodyMetrics[existingIdx] = incoming.copyWith(
+            watchSteps: hasManualSteps && incoming.watchSteps == 0
+                ? existing.watchSteps
+                : incoming.watchSteps,
+            watchStepSource: hasManualSteps && incoming.watchSteps == 0
+                ? existing.watchStepSource
+                : incoming.watchStepSource,
             caloriesGoal: existing.caloriesGoal,
             proteinG: existing.proteinG,
             proteinGoalG: existing.proteinGoalG,
@@ -735,8 +800,20 @@ class TrivoController extends ChangeNotifier {
     return result;
   }
 
-  Future<void> setTodayFitiaOverride(bool? inRange) async {
-    final current = todayBodyMetric;
+  BodyDailyMetric _bodyMetricOrEmpty(String dateKey) {
+    final existing = bodyMetricForDate(dateKey);
+    if (existing != null) return existing;
+    return BodyDailyMetric(
+      dateKey: dateKey,
+      updatedAt: DateTime.tryParse(dateKey) ?? _clock(),
+    );
+  }
+
+  Future<void> setTodayFitiaOverride(bool? inRange) =>
+      setFitiaOverrideOn(todayKey, inRange);
+
+  Future<void> setFitiaOverrideOn(String dateKey, bool? inRange) async {
+    final current = _bodyMetricOrEmpty(dateKey);
     _upsertBodyMetricInMemory(
       inRange == null
           ? current.copyWith(clearFitiaOverride: true, updatedAt: _clock())
@@ -747,7 +824,7 @@ class TrivoController extends ChangeNotifier {
             ),
     );
     await _storage.saveBodyMetrics(_bodyMetrics);
-    await _checkAndCelebrateMedal();
+    if (dateKey == todayKey) await _checkAndCelebrateMedal();
     notifyListeners();
   }
 
@@ -760,8 +837,31 @@ class TrivoController extends ChangeNotifier {
     double? carbsGoalG,
     double? fatG,
     double? fatGoalG,
+  }) =>
+      saveFitiaCaloriesOn(
+        todayKey,
+        consumed: consumed,
+        goal: goal,
+        proteinG: proteinG,
+        proteinGoalG: proteinGoalG,
+        carbsG: carbsG,
+        carbsGoalG: carbsGoalG,
+        fatG: fatG,
+        fatGoalG: fatGoalG,
+      );
+
+  Future<void> saveFitiaCaloriesOn(
+    String dateKey, {
+    required int consumed,
+    required int? goal,
+    double? proteinG,
+    double? proteinGoalG,
+    double? carbsG,
+    double? carbsGoalG,
+    double? fatG,
+    double? fatGoalG,
   }) async {
-    final current = todayBodyMetric;
+    final current = _bodyMetricOrEmpty(dateKey);
     _upsertBodyMetricInMemory(
       current.copyWith(
         caloriesConsumed: consumed,
@@ -779,15 +879,26 @@ class TrivoController extends ChangeNotifier {
       ),
     );
     await _storage.saveBodyMetrics(_bodyMetrics);
-    await _checkAndCelebrateMedal();
+    if (dateKey == todayKey) await _checkAndCelebrateMedal();
     notifyListeners();
   }
 
   Future<void> saveTodayActivity({
     required String? activityName,
     required int minutes,
+  }) =>
+      saveActivityOn(
+        todayKey,
+        activityName: activityName,
+        minutes: minutes,
+      );
+
+  Future<void> saveActivityOn(
+    String dateKey, {
+    required String? activityName,
+    required int minutes,
   }) async {
-    final current = todayBodyMetric;
+    final current = _bodyMetricOrEmpty(dateKey);
     final cleanName = activityName?.trim() ?? '';
     _upsertBodyMetricInMemory(
       current.copyWith(
@@ -801,12 +912,15 @@ class TrivoController extends ChangeNotifier {
       ),
     );
     await _storage.saveBodyMetrics(_bodyMetrics);
-    await _checkAndCelebrateMedal();
+    if (dateKey == todayKey) await _checkAndCelebrateMedal();
     notifyListeners();
   }
 
-  Future<void> saveTodayWatchSteps(int steps) async {
-    final current = todayBodyMetric;
+  Future<void> saveTodayWatchSteps(int steps) =>
+      saveWatchStepsOn(todayKey, steps);
+
+  Future<void> saveWatchStepsOn(String dateKey, int steps) async {
+    final current = _bodyMetricOrEmpty(dateKey);
     _upsertBodyMetricInMemory(
       current.copyWith(
         watchSteps: steps,
@@ -816,7 +930,7 @@ class TrivoController extends ChangeNotifier {
       ),
     );
     await _storage.saveBodyMetrics(_bodyMetrics);
-    await _checkAndCelebrateMedal();
+    if (dateKey == todayKey) await _checkAndCelebrateMedal();
     notifyListeners();
   }
 
@@ -830,23 +944,39 @@ class TrivoController extends ChangeNotifier {
   Future<void> saveManualBodyMetric(BodyDailyMetric metric) async {
     _upsertBodyMetricInMemory(metric.copyWith(updatedAt: _clock()));
     await _storage.saveBodyMetrics(_bodyMetrics);
-    await _checkAndCelebrateMedal();
+    if (metric.dateKey == todayKey) await _checkAndCelebrateMedal();
     notifyListeners();
   }
 
-  Future<FitiaSummaryResult> syncFitiaNutrition() async {
+  Future<FitiaSummaryResult> syncFitiaNutrition({
+    String? dateKey,
+    bool silent = false,
+  }) async {
+    final targetDate = (dateKey != null && dateKey.trim().isNotEmpty)
+        ? dateKey.trim()
+        : selectedDateKey;
+    final baseUrl = _settings.vercelApiUrl.trim().isNotEmpty
+        ? _settings.vercelApiUrl.trim()
+        : TrivoConfig.apiBaseUrl;
+
+    _isSyncingFitia = true;
+    if (!silent) notifyListeners();
+
     final result = await _vercelSyncService.fetchFitiaSummary(
-      baseUrl: _settings.vercelApiUrl,
+      baseUrl: baseUrl,
       token: _settings.vercelApiToken,
-      dateKey: todayKey,
+      dateKey: targetDate,
     );
 
+    _isSyncingFitia = false;
     if (result.success) {
-      final current = todayBodyMetric;
+      _fetchedFitiaDates.add(targetDate);
+      final current = _bodyMetricOrEmpty(targetDate);
       _upsertBodyMetricInMemory(
         current.copyWith(
           caloriesConsumed: result.caloriesConsumed,
           caloriesGoal: result.caloriesGoal,
+          clearCaloriesGoal: result.caloriesGoal == null,
           proteinG: result.proteinG,
           proteinGoalG: result.proteinGoalG,
           carbsG: result.carbsG,
@@ -858,10 +988,12 @@ class TrivoController extends ChangeNotifier {
         ),
       );
       await _storage.saveBodyMetrics(_bodyMetrics);
-      await _checkAndCelebrateMedal();
+      if (targetDate == todayKey) await _checkAndCelebrateMedal();
     }
 
-    _statusMessage = result.message;
+    if (!silent) {
+      _statusMessage = result.message;
+    }
     notifyListeners();
     return result;
   }
@@ -926,7 +1058,17 @@ class TrivoController extends ChangeNotifier {
   }
 
   Future<void> updateSettings(TrivoSettings next) async {
-    _settings = next;
+    var finalNext = next;
+    // Record step goal changes strictly from today forward (never retroactive).
+    if (next.dailyStepGoal != _settings.dailyStepGoal) {
+      final history = Map<String, int>.from(_settings.stepGoalByDate);
+      if (history.isEmpty) {
+        history['0000-01-01'] = _settings.dailyStepGoal;
+      }
+      history[todayKey] = next.dailyStepGoal;
+      finalNext = next.copyWith(stepGoalByDate: history);
+    }
+    _settings = finalNext;
     notifyListeners();
     await _storage.saveSettings(_settings);
     await _syncReminders();

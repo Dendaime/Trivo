@@ -67,13 +67,14 @@ class _AchievementCalendarSheetState extends State<AchievementCalendarSheet> {
     final totalCells = leadingBlanks + daysInMonth;
 
     final selectedMetric = c.bodyMetricForDate(_selectedDateKey);
+    final selectedStepGoal = c.stepGoalForDate(_selectedDateKey);
     final selectedBodyDone = c.bodyCompletedCountForDate(_selectedDateKey);
     final selectedGold = c.isGoldMedalOnDate(_selectedDateKey);
     final selectedSilver = !selectedGold && c.isSilverMedalOnDate(_selectedDateKey);
     final selectedMindDone = c.mindCompletedCountForDate(_selectedDateKey);
     final selectedSpiritDone = c.spiritCompletedCountForDate(_selectedDateKey);
-    final mindTotal = c.activeMindGoals.length;
-    final spiritTotal = c.activeSpiritItems.length;
+    final mindTotal = c.mindGoalsForDate(_selectedDateKey).length;
+    final spiritTotal = c.spiritItemsForDate(_selectedDateKey).length;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
@@ -313,9 +314,26 @@ class _AchievementCalendarSheetState extends State<AchievementCalendarSheet> {
                   _DetailRow(
                     color: TrivoColors.bodyPrimary,
                     label: 'Cuerpo',
-                    value: '$selectedBodyDone/3'
-                        '${selectedMetric != null && selectedMetric.watchSteps > 0 ? ' · ${selectedMetric.watchSteps} pasos reloj' : ''}',
+                    value: '$selectedBodyDone/3 (meta pasos: $selectedStepGoal)',
                   ),
+                  if (selectedMetric != null) ...[
+                    const SizedBox(height: 4),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 16),
+                      child: Text(
+                        [
+                          'Déficit: ${selectedMetric.isFitiaInRange ? "OK" : "No"}'
+                              '${selectedMetric.caloriesGoal != null ? " (${selectedMetric.caloriesConsumed}/${selectedMetric.caloriesGoal})" : ""}',
+                          'Actividad: ${selectedMetric.isActivityCompleted ? (selectedMetric.activityName ?? "OK") : "No"}',
+                          'Pasos: ${selectedMetric.isStepsCompleted(stepGoal: selectedStepGoal) ? "OK" : "No"} (${selectedMetric.watchSteps})',
+                        ].join(' · '),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurface
+                              .withValues(alpha: 0.62),
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 6),
                   _DetailRow(
                     color: TrivoColors.mindPrimary,

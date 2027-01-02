@@ -1,16 +1,15 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
-import '../config/trivo_config.dart';
 import '../models/body_metric.dart';
 import '../state/trivo_controller.dart';
 import '../theme/trivo_theme.dart';
 import '../widgets/chrome_card.dart';
+import '../widgets/day_navigator_bar.dart';
 import '../widgets/trivo_gold_medal.dart';
 
 /// Cuerpo (Body - Red/Magenta) focused on the 3 mandatory daily parameters:
 /// 1. Fitia: staying within Fitia's ±10% calorie deficit range.
 /// 2. Actividad: logging a workout from Huawei Health (e.g. stationary bike).
-/// 3. Pasos: > 11,000 steps recorded strictly by the Huawei watch (NOT iPhone).
+/// 3. Pasos: > stepGoal steps recorded strictly by the Huawei watch (NOT iPhone).
 ///
 /// 2/3 completed = 100% Cuerpo goal.
 /// 3/3 completed = 100% + unlocks the metallic GOLD Trivo medal!
@@ -22,23 +21,26 @@ class BodyScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final today = controller.todayBodyMetric;
-    final stepGoal = controller.settings.dailyStepGoal;
-    final completed = today.completedPillarsCount(stepGoal: stepGoal);
-    final goldUnlocked = today.isGoldMedalUnlocked(stepGoal: stepGoal);
-    final pct = (today.progressScore(stepGoal: stepGoal) * 100).round();
+    final selectedKey = controller.selectedDateKey;
+    final dayMetric = controller.selectedBodyMetric;
+    final stepGoal = controller.selectedStepGoal;
+    final completed = dayMetric.completedPillarsCount(stepGoal: stepGoal);
+    final goldUnlocked = dayMetric.isGoldMedalUnlocked(stepGoal: stepGoal);
+    final pct = (dayMetric.progressScore(stepGoal: stepGoal) * 100).round();
 
-    final fitiaOk = today.isFitiaInRange;
-    final activityOk = today.isActivityCompleted;
-    final stepsOk = today.isStepsCompleted(stepGoal: stepGoal);
+    final fitiaOk = dayMetric.isFitiaInRange;
+    final activityOk = dayMetric.isActivityCompleted;
+    final stepsOk = dayMetric.isStepsCompleted(stepGoal: stepGoal);
 
     return RefreshIndicator(
       color: TrivoColors.bodyPrimary,
       onRefresh: () async {
         final healthRes = await controller.syncAppleHealth();
-        final fitiaRes = await controller.syncFitiaNutrition();
+        final fitiaRes = await controller.syncFitiaNutrition(
+          dateKey: selectedKey,
+        );
         if (context.mounted) {
-          final steps = controller.todayBodyMetric.watchSteps;
+          final steps = controller.selectedBodyMetric.watchSteps;
           final msg = healthRes.success
               ? 'Apple Salud: $steps pasos reloj · ${fitiaRes.success ? "Fitia actualizado" : fitiaRes.message}'
               : healthRes.message;
@@ -51,15 +53,22 @@ class BodyScreen extends StatelessWidget {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
+          DayNavigatorBar(
+            controller: controller,
+            accentColor: TrivoColors.bodyPrimary,
+          ),
+          const SizedBox(height: 12),
           Row(
             children: [
-              const PillarBadge(
-                label: 'Cuerpo · Metas diarias',
+              PillarBadge(
+                label: controller.isSelectedDateToday
+                    ? 'Cuerpo · Metas diarias'
+                    : 'Cuerpo · Resumen del día',
                 color: TrivoColors.bodyPrimary,
                 icon: Icons.favorite_rounded,
               ),
               const Spacer(),
-              if (controller.isSyncingHealth)
+              if (controller.isSyncingHealth || controller.isSyncingFitia)
                 const SizedBox(
                   width: 16,
                   height: 16,
@@ -128,62 +137,52 @@ class BodyScreen extends StatelessWidget {
           ),
           const SizedBox(height: 14),
 
-          // 2. Déficit calórico (Fitia MCP)
+          // 2. Déficit calórico (Fitia)
           _FitiaPillarCard(
-            metric: today,
+            metric: dayMetric,
             isOk: fitiaOk,
             onSyncFitia: () async {
-              final res = await controller.syncFitiaNutrition();
+              final res = await controller.syncFitiaNutrition(
+                dateKey: selectedKey,
+              );
               if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(content: Text(res.message)),
                 );
               }
             },
-            onEditValues: () => _openFitiaSheet(context, today),
+            onEditValues: () => _openFitiaSheet(context, dayMetric, selectedKey),
           ),
           const SizedBox(height: 14),
 
           // 3. Actividad
           _ActivityPillarCard(
-            metric: today,
+            metric: dayMetric,
             isOk: activityOk,
-            onEditActivity: () => _openActivitySheet(context, today),
+            isToday: controller.isSelectedDateToday,
+            onEditActivity: () =>
+                _openActivitySheet(context, dayMetric, selectedKey),
           ),
           const SizedBox(height: 14),
 
           // 4. Pasos
           _WatchStepsPillarCard(
-            metric: today,
+            metric: dayMetric,
             stepGoal: stepGoal,
             preferredSource: controller.settings.preferredStepSource,
             isOk: stepsOk,
-            onEditSteps: () => _openStepsSheet(context, today, stepGoal),
+            onEditSteps: () =>
+                _openStepsSheet(context, dayMetric, stepGoal, selectedKey),
           ),
         ],
       ),
     );
   }
 
-  Future<void> _openFitiaOAuth(BuildContext context) async {
-    final baseUrl = controller.settings.vercelApiUrl.trim().isNotEmpty
-        ? controller.settings.vercelApiUrl.trim()
-        : TrivoConfig.apiBaseUrl;
-    final cleaned = baseUrl.replaceAll(RegExp(r'/+$'), '');
-    final uri = Uri.parse('$cleaned/api/fitia/connect');
-    final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    if (!launched && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('No se pudo abrir el inicio de sesión de Fitia.'),
-        ),
-      );
-    }
-  }
-
   Future<void> _openFitiaSheet(
     BuildContext context,
     BodyDailyMetric current,
+    String dateKey,
   ) async {
     final consumedCtrl = TextEditingController(
       text: current.caloriesConsumed > 0 ? '${current.caloriesConsumed}' : '',
@@ -208,7 +207,7 @@ class BodyScreen extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Fitia · Déficit calórico de hoy',
+              'Fitia · Déficit calórico ($dateKey)',
               style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
                     fontWeight: FontWeight.w800,
                   ),
@@ -255,7 +254,8 @@ class BodyScreen extends StatelessWidget {
                   final consumed =
                       int.tryParse(consumedCtrl.text.trim()) ?? 0;
                   final goal = int.tryParse(goalCtrl.text.trim());
-                  await controller.saveTodayFitiaCalories(
+                  await controller.saveFitiaCaloriesOn(
+                    dateKey,
                     consumed: consumed,
                     goal: goal,
                   );
@@ -281,6 +281,7 @@ class BodyScreen extends StatelessWidget {
   Future<void> _openActivitySheet(
     BuildContext context,
     BodyDailyMetric current,
+    String dateKey,
   ) async {
     final nameCtrl = TextEditingController(text: current.activityName ?? '');
     final minCtrl = TextEditingController(
@@ -303,7 +304,7 @@ class BodyScreen extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Registrar actividad de hoy',
+              'Registrar actividad ($dateKey)',
               style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
                     fontWeight: FontWeight.w800,
                   ),
@@ -332,7 +333,8 @@ class BodyScreen extends StatelessWidget {
                   Expanded(
                     child: OutlinedButton(
                       onPressed: () async {
-                        await controller.saveTodayActivity(
+                        await controller.saveActivityOn(
+                          dateKey,
                           activityName: null,
                           minutes: 0,
                         );
@@ -346,7 +348,8 @@ class BodyScreen extends StatelessWidget {
                   child: FilledButton(
                     onPressed: () async {
                       final mins = int.tryParse(minCtrl.text.trim()) ?? 0;
-                      await controller.saveTodayActivity(
+                      await controller.saveActivityOn(
+                        dateKey,
                         activityName: nameCtrl.text,
                         minutes: mins,
                       );
@@ -375,6 +378,7 @@ class BodyScreen extends StatelessWidget {
     BuildContext context,
     BodyDailyMetric current,
     int stepGoal,
+    String dateKey,
   ) async {
     final stepsCtrl = TextEditingController(
       text: current.watchSteps > 0 ? '${current.watchSteps}' : '',
@@ -396,14 +400,14 @@ class BodyScreen extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Pasos del reloj Huawei hoy',
+              'Pasos del reloj Huawei ($dateKey)',
               style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
                     fontWeight: FontWeight.w800,
                   ),
             ),
             const SizedBox(height: 6),
             Text(
-              'Meta diaria: superar $stepGoal pasos registrados por el reloj (sin contar los del iPhone).',
+              'Meta del día: superar $stepGoal pasos registrados por el reloj (sin contar los del iPhone).',
               style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
                     color: Theme.of(ctx)
                         .colorScheme
@@ -426,7 +430,7 @@ class BodyScreen extends StatelessWidget {
               child: FilledButton(
                 onPressed: () async {
                   final steps = int.tryParse(stepsCtrl.text.trim()) ?? 0;
-                  await controller.saveTodayWatchSteps(steps);
+                  await controller.saveWatchStepsOn(dateKey, steps);
                   if (ctx.mounted) Navigator.of(ctx).pop();
                 },
                 style: FilledButton.styleFrom(
@@ -609,71 +613,6 @@ String _formatThousands(int value) {
   return value < 0 ? '-${buf.toString()}' : buf.toString();
 }
 
-class _MacroMiniBar extends StatelessWidget {
-  const _MacroMiniBar({
-    required this.label,
-    required this.value,
-    required this.goal,
-    required this.color,
-  });
-
-  final String label;
-  final double value;
-  final double? goal;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final v = value.round();
-    final g = (goal != null && goal! > 0) ? goal!.round() : null;
-    final ratio = g != null ? (value / goal!).clamp(0.0, 1.0) : 0.0;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Text(
-          label,
-          style: theme.textTheme.labelMedium?.copyWith(
-            fontWeight: FontWeight.w500,
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.72),
-          ),
-        ),
-        const SizedBox(height: 3),
-        RichText(
-          text: TextSpan(
-            style: theme.textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w800,
-              color: theme.colorScheme.onSurface,
-            ),
-            children: [
-              TextSpan(text: g != null ? '$v / $g' : '$v'),
-              TextSpan(
-                text: ' g',
-                style: TextStyle(
-                  fontWeight: FontWeight.w500,
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.72),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 6),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(999),
-          child: LinearProgressIndicator(
-            value: ratio,
-            minHeight: 6,
-            backgroundColor:
-                theme.colorScheme.outline.withValues(alpha: 0.22),
-            valueColor: AlwaysStoppedAnimation<Color>(color),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 /// Gently curved arc progress bar modeled directly on Fitia's kcal display,
 /// with vertical pill markers at -10% (min) and +10% (max) and labels below.
 class _FitiaArcBar extends StatelessWidget {
@@ -835,11 +774,13 @@ class _ActivityPillarCard extends StatelessWidget {
   const _ActivityPillarCard({
     required this.metric,
     required this.isOk,
+    required this.isToday,
     required this.onEditActivity,
   });
 
   final BodyDailyMetric metric;
   final bool isOk;
+  final bool isToday;
   final VoidCallback onEditActivity;
 
   @override
@@ -873,7 +814,9 @@ class _ActivityPillarCard extends StatelessWidget {
                           if (metric.activitySource != null)
                             '(${metric.activitySource})',
                         ].join(' · ')
-                      : 'Sin actividad registrada hoy en Apple Salud / Huawei.',
+                      : isToday
+                          ? 'Sin actividad registrada hoy en Apple Salud / Huawei.'
+                          : 'Sin actividad registrada ese día en Apple Salud / Huawei.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: isOk
                         ? TrivoColors.spiritPrimary

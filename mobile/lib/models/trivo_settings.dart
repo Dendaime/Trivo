@@ -6,6 +6,7 @@ class TrivoSettings {
   const TrivoSettings({
     this.themeMode = ThemeMode.system,
     this.dailyStepGoal = 11000,
+    this.stepGoalByDate = const {},
     this.dailyBurnGoal = 450,
     this.preferredStepSource = 'huawei',
     this.mindCategories = defaultMindCategories,
@@ -40,6 +41,10 @@ class TrivoSettings {
 
   final ThemeMode themeMode;
   final int dailyStepGoal;
+
+  /// Effective-date history for step goals (e.g. {'0000-01-01': 11000, '2027-01-02': 9000})
+  /// so updating the step goal only affects that day forward, never retroactively.
+  final Map<String, int> stepGoalByDate;
   final int dailyBurnGoal;
   final String preferredStepSource;
   final List<String> mindCategories;
@@ -57,6 +62,21 @@ class TrivoSettings {
   final String userPhotoUrl;
   final DateTime? lastSyncedAt;
 
+  /// Returns the step goal that was active on [dateKey] (YYYY-MM-DD).
+  int stepGoalForDate(String dateKey) {
+    if (stepGoalByDate.isEmpty) return dailyStepGoal;
+    String? bestKey;
+    for (final key in stepGoalByDate.keys) {
+      if (key.compareTo(dateKey) <= 0) {
+        if (bestKey == null || key.compareTo(bestKey) > 0) {
+          bestKey = key;
+        }
+      }
+    }
+    if (bestKey != null) return stepGoalByDate[bestKey]!;
+    return dailyStepGoal;
+  }
+
   bool get hasVercelConfigured => vercelApiUrl.trim().isNotEmpty;
   bool get isSignedIn =>
       userEmail.trim().isNotEmpty && vercelApiToken.trim().isNotEmpty;
@@ -64,6 +84,7 @@ class TrivoSettings {
   TrivoSettings copyWith({
     ThemeMode? themeMode,
     int? dailyStepGoal,
+    Map<String, int>? stepGoalByDate,
     int? dailyBurnGoal,
     String? preferredStepSource,
     List<String>? mindCategories,
@@ -85,6 +106,7 @@ class TrivoSettings {
     return TrivoSettings(
       themeMode: themeMode ?? this.themeMode,
       dailyStepGoal: dailyStepGoal ?? this.dailyStepGoal,
+      stepGoalByDate: stepGoalByDate ?? this.stepGoalByDate,
       dailyBurnGoal: dailyBurnGoal ?? this.dailyBurnGoal,
       preferredStepSource: preferredStepSource ?? this.preferredStepSource,
       mindCategories: mindCategories ?? this.mindCategories,
@@ -111,6 +133,7 @@ class TrivoSettings {
   Map<String, dynamic> toJson() => {
         'theme_mode': themeMode.name,
         'daily_step_goal': dailyStepGoal,
+        'step_goal_by_date': stepGoalByDate,
         'daily_burn_goal': dailyBurnGoal,
         'preferred_step_source': preferredStepSource,
         'mind_categories': mindCategories,
@@ -140,6 +163,19 @@ class TrivoSettings {
     return List.of(fallback);
   }
 
+  static Map<String, int> _parseIntMap(dynamic raw) {
+    if (raw is Map) {
+      final result = <String, int>{};
+      raw.forEach((k, v) {
+        if (v is num) {
+          result[k.toString()] = v.toInt();
+        }
+      });
+      return result;
+    }
+    return const {};
+  }
+
   factory TrivoSettings.fromJson(Map<String, dynamic> json) {
     final modeName = json['theme_mode'] as String?;
     final mode = ThemeMode.values.firstWhere(
@@ -149,6 +185,7 @@ class TrivoSettings {
     return TrivoSettings(
       themeMode: mode,
       dailyStepGoal: (json['daily_step_goal'] as num?)?.toInt() ?? 11000,
+      stepGoalByDate: _parseIntMap(json['step_goal_by_date']),
       dailyBurnGoal: (json['daily_burn_goal'] as num?)?.toInt() ?? 450,
       preferredStepSource:
           (json['preferred_step_source'] as String?) ?? 'huawei',

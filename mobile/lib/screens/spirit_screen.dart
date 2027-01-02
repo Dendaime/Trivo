@@ -431,6 +431,7 @@ class SpiritScreen extends StatelessWidget {
                           await controller.addSpiritItem(
                             title: titleCtrl.text,
                             category: selectedCategory,
+                            dateKey: controller.selectedDateKey,
                           );
                         } else {
                           await controller.updateSpiritItem(

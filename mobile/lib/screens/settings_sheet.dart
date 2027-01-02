@@ -249,13 +249,13 @@ class _SettingsSheetState extends State<SettingsSheet> {
                 ),
                 TextButton.icon(
                   onPressed: () async {
+                    final messenger = ScaffoldMessenger.of(context);
                     final res = await widget.controller.syncAppleHealth();
-                    if (mounted) {
-                      setState(() {});
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(res.message)),
-                      );
-                    }
+                    if (!mounted) return;
+                    setState(() {});
+                    messenger.showSnackBar(
+                      SnackBar(content: Text(res.message)),
+                    );
                   },
                   icon: const Icon(Icons.sync_rounded, size: 16),
                   label: const Text('Detectar'),

@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS body_daily_metrics (
 CREATE TABLE IF NOT EXISTS mind_daily_goals (
   id          TEXT PRIMARY KEY,
   title       TEXT NOT NULL,
+  date_key    DATE,
   category    TEXT NOT NULL DEFAULT 'General',
   position    INTEGER NOT NULL DEFAULT 0,
   is_active   BOOLEAN NOT NULL DEFAULT TRUE,
@@ -60,6 +61,7 @@ CREATE TABLE IF NOT EXISTS mind_goal_logs (
 CREATE TABLE IF NOT EXISTS spirit_items (
   id          TEXT PRIMARY KEY,
   title       TEXT NOT NULL,
+  date_key    DATE,
   category    TEXT NOT NULL DEFAULT 'General',
   position    INTEGER NOT NULL DEFAULT 0,
   is_active   BOOLEAN NOT NULL DEFAULT TRUE,
@@ -78,6 +80,12 @@ CREATE TABLE IF NOT EXISTS spirit_goal_logs (
 
 CREATE INDEX IF NOT EXISTS idx_body_daily_metrics_updated
   ON body_daily_metrics (updated_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_mind_daily_goals_date_key
+  ON mind_daily_goals (date_key DESC);
+
+CREATE INDEX IF NOT EXISTS idx_spirit_items_date_key
+  ON spirit_items (date_key DESC);
 
 CREATE INDEX IF NOT EXISTS idx_mind_goal_logs_date
   ON mind_goal_logs (log_date DESC);

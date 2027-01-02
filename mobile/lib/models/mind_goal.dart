@@ -1,10 +1,12 @@
 /// A daily victory / concrete goal for the Mente (Mind) dimension.
+/// Strictly scoped to [dateKey] so each day is completely independent.
 /// Trivo encourages 3 to 5 focused victories per day ("dopamina limpia").
 /// Maps 1:1 with `mind_daily_goals` on Vercel Postgres.
 class MindDailyGoal {
   const MindDailyGoal({
     required this.id,
     required this.title,
+    required this.dateKey,
     this.category = 'Enfoque',
     this.position = 0,
     this.isActive = true,
@@ -14,15 +16,26 @@ class MindDailyGoal {
 
   final String id;
   final String title;
+
+  /// Format: YYYY-MM-DD in local device timezone.
+  final String dateKey;
   final String category;
   final int position;
   final bool isActive;
   final DateTime createdAt;
   final DateTime updatedAt;
 
+  static String _formatDateKey(DateTime dt) {
+    final l = dt.toLocal();
+    return '${l.year.toString().padLeft(4, '0')}-'
+        '${l.month.toString().padLeft(2, '0')}-'
+        '${l.day.toString().padLeft(2, '0')}';
+  }
+
   MindDailyGoal copyWith({
     String? id,
     String? title,
+    String? dateKey,
     String? category,
     int? position,
     bool? isActive,
@@ -32,6 +45,7 @@ class MindDailyGoal {
     return MindDailyGoal(
       id: id ?? this.id,
       title: title ?? this.title,
+      dateKey: dateKey ?? this.dateKey,
       category: category ?? this.category,
       position: position ?? this.position,
       isActive: isActive ?? this.isActive,
@@ -43,6 +57,7 @@ class MindDailyGoal {
   Map<String, dynamic> toJson() => {
         'id': id,
         'title': title,
+        'date_key': dateKey,
         'category': category,
         'position': position,
         'is_active': isActive,
@@ -52,13 +67,19 @@ class MindDailyGoal {
 
   factory MindDailyGoal.fromJson(Map<String, dynamic> json) {
     final now = DateTime.now();
+    final createdAt =
+        DateTime.tryParse((json['created_at'] as String?) ?? '') ?? now;
+    final rawDateKey = (json['date_key'] ?? json['dateKey']) as String?;
     return MindDailyGoal(
       id: json['id'] as String,
       title: json['title'] as String,
+      dateKey: (rawDateKey != null && rawDateKey.trim().isNotEmpty)
+          ? rawDateKey.trim()
+          : _formatDateKey(createdAt),
       category: (json['category'] as String?) ?? 'Enfoque',
       position: (json['position'] as num?)?.toInt() ?? 0,
       isActive: (json['is_active'] as bool?) ?? true,
-      createdAt: DateTime.tryParse((json['created_at'] as String?) ?? '') ?? now,
+      createdAt: createdAt,
       updatedAt: DateTime.tryParse((json['updated_at'] as String?) ?? '') ?? now,
     );
   }

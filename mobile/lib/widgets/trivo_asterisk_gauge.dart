@@ -134,14 +134,21 @@ class _TrivoAsteriskPainter extends CustomPainter {
     );
     final outerRRect = RRect.fromRectAndRadius(outerRect, Radius.circular(width / 2));
 
-    // Metallic chrome rim
+    // Metallic rim (silver chrome, or full GOLD when goldMedalUnlocked is true)
     final rimPaint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: isDark
-            ? const [Color(0xFFE2E8F0), Color(0xFF7B8798), Color(0xFFCBD5E1)]
-            : const [Color(0xFFFFFFFF), Color(0xFF94A3B8), Color(0xFFE2E8F0)],
+        colors: goldMedalUnlocked
+            ? const [
+                Color(0xFFFFF6C2),
+                Color(0xFFF6C445),
+                Color(0xFFB8820E),
+                Color(0xFFFFDF73),
+              ]
+            : (isDark
+                ? const [Color(0xFFE2E8F0), Color(0xFF7B8798), Color(0xFFCBD5E1)]
+                : const [Color(0xFFFFFFFF), Color(0xFF94A3B8), Color(0xFFE2E8F0)]),
       ).createShader(outerRect);
     canvas.drawRRect(outerRRect, rimPaint);
 
@@ -204,10 +211,12 @@ class _TrivoAsteriskPainter extends CustomPainter {
     // Crisp outer border
     final outlinePaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.1
-      ..color = isDark
-          ? const Color(0xFF475569)
-          : const Color(0xFF64748B).withValues(alpha: 0.55);
+      ..strokeWidth = goldMedalUnlocked ? 1.3 : 1.1
+      ..color = goldMedalUnlocked
+          ? const Color(0xFF9A6B06).withValues(alpha: 0.78)
+          : (isDark
+              ? const Color(0xFF475569)
+              : const Color(0xFF64748B).withValues(alpha: 0.55));
     canvas.drawRRect(outerRRect, outlinePaint);
 
     canvas.restore();
