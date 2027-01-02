@@ -5,7 +5,6 @@ import '../widgets/achievement_calendar_sheet.dart';
 import '../widgets/chrome_card.dart';
 import '../widgets/day_navigator_bar.dart';
 import '../widgets/trivo_asterisk_gauge.dart';
-import '../widgets/trivo_gold_medal.dart';
 
 /// Main daily screen ("Hoy") unifying Cuerpo, Mente, and Espíritu in one frictionless view.
 class TodayScreen extends StatelessWidget {
@@ -241,18 +240,16 @@ class TodayScreen extends StatelessWidget {
                     color: TrivoColors.bodyPrimary,
                     icon: Icons.favorite_rounded,
                   ),
-                  const SizedBox(width: 8),
-                  TrivoGoldMedal(
-                    unlocked: controller.selectedBodyGoldUnlocked,
-                    progress: controller.selectedBodyCompletedCount / 3.0,
-                    size: 26,
-                  ),
                   const Spacer(),
                   TextButton.icon(
                     onPressed: controller.isSyncingHealth
                         ? null
                         : () async {
                             final res = await controller.syncAppleHealth();
+                            await controller.syncFitiaNutrition(
+                              dateKey: selectedKey,
+                              silent: true,
+                            );
                             if (context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(content: Text(res.message)),
@@ -280,7 +277,12 @@ class TodayScreen extends StatelessWidget {
                   Expanded(
                     child: _QuickStatTile(
                       label: 'Fitia',
-                      value: bodyMetric.isFitiaInRange ? 'OK' : '--',
+                      value: (bodyMetric.caloriesGoal != null &&
+                              bodyMetric.caloriesGoal! > 0)
+                          ? '${bodyMetric.caloriesConsumed} / ${bodyMetric.caloriesGoal}'
+                          : bodyMetric.caloriesConsumed > 0
+                              ? '${bodyMetric.caloriesConsumed}'
+                              : '--',
                     ),
                   ),
                   Expanded(
