@@ -552,71 +552,68 @@ class _FitiaPillarCard extends StatelessWidget {
           if (hasRange) ...[
             const SizedBox(height: 14),
             Center(
-              child: Text(
-                '$consumed / $goal kcal',
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.3,
-                ),
+              child: Column(
+                children: [
+                  Text(
+                    'kcal',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${_formatThousands(consumed)} / ${_formatThousands(goal)}',
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.4,
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 10),
-            _FitiaRangeBar(
+            const SizedBox(height: 8),
+            _FitiaArcBar(
               consumed: consumed,
               minGoal: minG,
               maxGoal: maxG,
               goal: goal,
               barColor: barColor,
             ),
-            const SizedBox(height: 4),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Mín: $minG',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.58),
-                  ),
-                ),
-                Text(
-                  'Máx: $maxG',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.58),
-                  ),
-                ),
-              ],
-            ),
           ],
           if (metric.proteinG != null ||
               metric.carbsG != null ||
               metric.fatG != null) ...[
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
             Row(
               children: [
                 Expanded(
                   child: _MacroMiniBar(
-                    label: 'Proteína',
+                    label: 'Proteínas',
                     value: metric.proteinG ?? 0,
                     goal: metric.proteinGoalG,
-                    color: const Color(0xFF38BDF8),
+                    color: (metric.proteinGoalG != null &&
+                            (metric.proteinG ?? 0) >= metric.proteinGoalG!)
+                        ? const Color(0xFF16C65B)
+                        : const Color(0xFFF5B700),
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 14),
                 Expanded(
                   child: _MacroMiniBar(
-                    label: 'Carbos',
+                    label: 'Carbs',
                     value: metric.carbsG ?? 0,
                     goal: metric.carbsGoalG,
-                    color: const Color(0xFFF59E0B),
+                    color: const Color(0xFFF5B700),
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 14),
                 Expanded(
                   child: _MacroMiniBar(
-                    label: 'Grasa',
+                    label: 'Grasas',
                     value: metric.fatG ?? 0,
                     goal: metric.fatGoalG,
-                    color: const Color(0xFFF472B6),
+                    color: const Color(0xFFF5B700),
                   ),
                 ),
               ],
@@ -626,6 +623,19 @@ class _FitiaPillarCard extends StatelessWidget {
       ),
     );
   }
+}
+
+String _formatThousands(int value) {
+  final s = value.abs().toString();
+  final buf = StringBuffer();
+  for (var i = 0; i < s.length; i++) {
+    final posFromRight = s.length - i;
+    buf.write(s[i]);
+    if (posFromRight > 1 && posFromRight % 3 == 1) {
+      buf.write('.');
+    }
+  }
+  return value < 0 ? '-${buf.toString()}' : buf.toString();
 }
 
 class _MacroMiniBar extends StatelessWidget {
@@ -649,30 +659,42 @@ class _MacroMiniBar extends StatelessWidget {
     final ratio = g != null ? (value / goal!).clamp(0.0, 1.0) : 0.0;
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Text(
           label,
-          style: theme.textTheme.labelSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          g != null ? '$v / ${g}g' : '${v}g',
           style: theme.textTheme.labelMedium?.copyWith(
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w500,
+            color: theme.colorScheme.onSurface.withValues(alpha: 0.72),
           ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 3),
+        RichText(
+          text: TextSpan(
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w800,
+              color: theme.colorScheme.onSurface,
+            ),
+            children: [
+              TextSpan(text: g != null ? '$v / $g' : '$v'),
+              TextSpan(
+                text: ' g',
+                style: TextStyle(
+                  fontWeight: FontWeight.w500,
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.72),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 6),
         ClipRRect(
           borderRadius: BorderRadius.circular(999),
           child: LinearProgressIndicator(
             value: ratio,
-            minHeight: 5,
+            minHeight: 6,
             backgroundColor:
-                theme.colorScheme.outline.withValues(alpha: 0.2),
+                theme.colorScheme.outline.withValues(alpha: 0.22),
             valueColor: AlwaysStoppedAnimation<Color>(color),
           ),
         ),
@@ -681,10 +703,10 @@ class _MacroMiniBar extends StatelessWidget {
   }
 }
 
-/// Horizontal range bar modeled directly on Fitia's deficit display,
-/// with vertical markers at -10% (min) and +10% (max).
-class _FitiaRangeBar extends StatelessWidget {
-  const _FitiaRangeBar({
+/// Gently curved arc progress bar modeled directly on Fitia's kcal display,
+/// with vertical pill markers at -10% (min) and +10% (max) and labels below.
+class _FitiaArcBar extends StatelessWidget {
+  const _FitiaArcBar({
     required this.consumed,
     required this.minGoal,
     required this.maxGoal,
@@ -700,65 +722,142 @@ class _FitiaRangeBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final maxScale = goal * 1.35;
+    final theme = Theme.of(context);
+    final maxScale = goal * 1.55;
     final fillRatio = (consumed / maxScale).clamp(0.0, 1.0);
-    final minPos = (minGoal / maxScale).clamp(0.05, 0.90);
-    final maxPos = (maxGoal / maxScale).clamp(0.10, 0.95);
-    final trackColor =
-        Theme.of(context).colorScheme.outline.withValues(alpha: 0.26);
+    final minT = (minGoal / maxScale).clamp(0.15, 0.80);
+    final maxT = (maxGoal / maxScale).clamp(0.25, 0.88);
+    final trackColor = theme.colorScheme.outline.withValues(alpha: 0.25);
+    final labelStyle = theme.textTheme.labelSmall?.copyWith(
+      color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
+      fontWeight: FontWeight.w600,
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final w = constraints.maxWidth;
-        return SizedBox(
-          height: 22,
-          child: Stack(
-            alignment: Alignment.centerLeft,
-            children: [
-              Container(
-                height: 8,
-                width: w,
-                decoration: BoxDecoration(
-                  color: trackColor,
-                  borderRadius: BorderRadius.circular(999),
+        const h = 38.0;
+        return Column(
+          children: [
+            SizedBox(
+              width: w,
+              height: h,
+              child: CustomPaint(
+                painter: _FitiaArcPainter(
+                  fillRatio: fillRatio,
+                  minT: minT,
+                  maxT: maxT,
+                  trackColor: trackColor,
+                  barColor: barColor,
                 ),
               ),
-              Container(
-                height: 8,
-                width: w * fillRatio,
-                decoration: BoxDecoration(
-                  color: barColor,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-              ),
-              Positioned(
-                left: w * minPos - 1.5,
-                child: Container(
-                  width: 3,
-                  height: 18,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFFE5A0),
-                    borderRadius: BorderRadius.circular(2),
+            ),
+            SizedBox(
+              width: w,
+              height: 18,
+              child: Stack(
+                children: [
+                  Positioned(
+                    left: (w * minT - 22).clamp(0.0, w - 44),
+                    width: 44,
+                    child: Text(
+                      _formatThousands(minGoal),
+                      textAlign: TextAlign.center,
+                      style: labelStyle,
+                    ),
                   ),
-                ),
-              ),
-              Positioned(
-                left: w * maxPos - 1.5,
-                child: Container(
-                  width: 3,
-                  height: 18,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFFE5A0),
-                    borderRadius: BorderRadius.circular(2),
+                  Positioned(
+                    left: (w * maxT - 22).clamp(0.0, w - 44),
+                    width: 44,
+                    child: Text(
+                      _formatThousands(maxGoal),
+                      textAlign: TextAlign.center,
+                      style: labelStyle,
+                    ),
                   ),
-                ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         );
       },
     );
   }
+}
+
+class _FitiaArcPainter extends CustomPainter {
+  _FitiaArcPainter({
+    required this.fillRatio,
+    required this.minT,
+    required this.maxT,
+    required this.trackColor,
+    required this.barColor,
+  });
+
+  final double fillRatio;
+  final double minT;
+  final double maxT;
+  final Color trackColor;
+  final Color barColor;
+
+  Offset _quadPoint(Offset p0, Offset p1, Offset p2, double t) {
+    final u = 1 - t;
+    return Offset(
+      u * u * p0.dx + 2 * u * t * p1.dx + t * t * p2.dx,
+      u * u * p0.dy + 2 * u * t * p1.dy + t * t * p2.dy,
+    );
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p0 = Offset(6, size.height - 6);
+    final p1 = Offset(size.width / 2, -6);
+    final p2 = Offset(size.width - 6, size.height - 6);
+
+    final trackPath = Path()
+      ..moveTo(p0.dx, p0.dy)
+      ..quadraticBezierTo(p1.dx, p1.dy, p2.dx, p2.dy);
+
+    final trackPaint = Paint()
+      ..color = trackColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 6.5
+      ..strokeCap = StrokeCap.round;
+
+    canvas.drawPath(trackPath, trackPaint);
+
+    if (fillRatio > 0) {
+      final metrics = trackPath.computeMetrics().first;
+      final fillPath = metrics.extractPath(0, metrics.length * fillRatio);
+      final fillPaint = Paint()
+        ..color = barColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 6.5
+        ..strokeCap = StrokeCap.round;
+      canvas.drawPath(fillPath, fillPaint);
+    }
+
+    final markerPaint = Paint()
+      ..color = const Color(0xFFFFE5A0)
+      ..style = PaintingStyle.fill;
+
+    for (final t in [minT, maxT]) {
+      final pt = _quadPoint(p0, p1, p2, t);
+      final rrect = RRect.fromRectAndRadius(
+        Rect.fromCenter(center: pt, width: 4.5, height: 18),
+        const Radius.circular(3),
+      );
+      canvas.drawRRect(rrect, markerPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _FitiaArcPainter old) =>
+      old.fillRatio != fillRatio ||
+      old.minT != minT ||
+      old.maxT != maxT ||
+      old.barColor != barColor ||
+      old.trackColor != trackColor;
 }
 
 class _ActivityPillarCard extends StatelessWidget {

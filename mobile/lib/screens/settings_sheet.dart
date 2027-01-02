@@ -258,11 +258,30 @@ class _SettingsSheetState extends State<SettingsSheet> {
             const SizedBox(height: 16),
 
             // Preferred Apple Health sources (moved from Cuerpo)
-            Text(
-              'Fuentes preferidas de Apple Salud',
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w800,
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Fuentes preferidas de Apple Salud',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () async {
+                    final res = await widget.controller.syncAppleHealth();
+                    if (mounted) {
+                      setState(() {});
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(res.message)),
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.sync_rounded, size: 16),
+                  label: const Text('Detectar'),
+                ),
+              ],
             ),
             const SizedBox(height: 4),
             Text(
@@ -274,7 +293,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
             const SizedBox(height: 8),
             if (widget.controller.todayBodyMetric.detectedSources.isEmpty)
               Text(
-                'Aún no se detectaron fuentes. Deslizá hacia abajo en Cuerpo o abrí la app en iPhone para leer Apple Salud.',
+                'Tocá "Detectar" para leer las fuentes registradas hoy en Apple Salud.',
                 style: theme.textTheme.labelSmall?.copyWith(
                   color: theme.colorScheme.onSurface.withValues(alpha: 0.56),
                 ),
@@ -283,8 +302,8 @@ class _SettingsSheetState extends State<SettingsSheet> {
               Wrap(
                 spacing: 8,
                 runSpacing: 6,
-                children:
-                    widget.controller.todayBodyMetric.detectedSources.map((src) {
+                children: widget.controller.todayBodyMetric.detectedSources
+                    .map((src) {
                   final selected = src.toLowerCase().contains(
                         s.preferredStepSource.toLowerCase(),
                       );
